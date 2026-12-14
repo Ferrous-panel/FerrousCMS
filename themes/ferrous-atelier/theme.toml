@@ -1,0 +1,78 @@
+slug = "ferrous-atelier"
+name = "Ferrous Atelier"
+version = "1.0.0"
+category = "shop"
+parent = ""
+author = "FerrousCMS Contributors"
+license = "MIT OR Apache-2.0"
+description_vi = "Giao diện cửa hàng & boutique tối giản sang trọng: nền đá ấm, xanh ngọc đậm tương phản chuẩn WCAG AA, thanh thông báo ưu đãi và lưới sản phẩm thanh lịch."
+description_en = "Tactile minimalist storefront & boutique theme with warm stone canvas, deep botanical emerald accent, announcement ribbon, and curated catalog grid."
+preview_palette = ["#FBFBF8", "#FFFFFF", "#0F5132", "#1C1917"]
+
+[supports]
+dark_mode = true
+modules = ["shop", "news"]
+
+[[customizer]]
+key = "accent_color"
+label_vi = "Màu thương hiệu (Accent)"
+label_en = "Brand Accent Color"
+field_type = "color"
+default = "#0F5132"
+css_var = "--fc-accent"
+section = "colors"
+
+[[customizer]]
+key = "surface_tint"
+label_vi = "Màu nền cửa hàng (Light)"
+label_en = "Storefront Canvas (Light)"
+field_type = "color"
+default = "#FBFBF8"
+css_var = "--fc-bg-light"
+section = "colors"
+
+[[customizer]]
+key = "font_pairing"
+label_vi = "Kiểu chữ cửa hàng"
+label_en = "Storefront Typography"
+field_type = "select"
+default = "atelier-serif"
+options = ["atelier-serif", "clean-grotesque"]
+section = "typography"
+
+[[customizer]]
+key = "container_width"
+label_vi = "Chiều rộng bố cục (px)"
+label_en = "Layout Max Width (px)"
+field_type = "range"
+default = "1220"
+min = 1000
+max = 1400
+css_var = "--fc-container"
+css_unit = "px"
+section = "layout"
+
+[[customizer]]
+key = "header_style"
+label_vi = "Kiểu thanh điều hướng"
+label_en = "Header Style"
+field_type = "select"
+default = "classic"
+options = ["classic", "centered"]
+section = "header"
+
+[[customizer]]
+key = "announcement_bar"
+label_vi = "Thanh thông báo ưu đãi đầu trang"
+label_en = "Top Announcement Bar"
+field_type = "text"
+default = "Miễn phí vận chuyển nội địa · Hỗ trợ COD & chuyển khoản VietQR tức thì"
+section = "header"
+
+[[customizer]]
+key = "footer_text"
+label_vi = "Thông tin chân trang cửa hàng"
+label_en = "Storefront Footer Note"
+field_type = "text"
+default = "Ferrous Atelier · Vận hành bởi FerrousCMS thuần Rust."
+section = "footer"

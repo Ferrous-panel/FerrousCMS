@@ -29,7 +29,7 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 
 - [x] **Phase 1 — Workspace, Dual DB (PG/SQLite), Core Auth/RBAC/2FA, Audit Log, i18n (`vi`/`en`), Setup Wizard (Web + CLI), Public SSR Foundation & Embedded Admin UI**
 - [x] **Phase 2 — Dynamic Content Types, Drag-and-Drop Block Editor, Revisions/Scheduling/Preview, Media Library (resize + WebP/AVIF), Menus, OpenAPI 3.1, Webhooks & `.tar.zst` Backup/Restore**
-- [ ] **Phase 3** — Theme Engine, Child Themes, Safe ZIP Installer, Live Customizer & 4 Built-in Themes (`ferrous-press`, `ferrous-atelier`, `ferrous-foundry`, `ferrous-folio`)
+- [x] **Phase 3 — Theme Engine, Child Themes, Safe ZIP Installer, Live Customizer & 4 Built-in Themes (`ferrous-press`, `ferrous-atelier`, `ferrous-foundry`, `ferrous-folio`)**
 - [ ] **Phase 4** — Full Site Modules (`news`, `shop` with server-side `i64` money + COD/VietQR, `company`, `portfolio`)
 - [ ] **Phase 5** — Wasmtime Plugin Sandbox, Permission Approval Flow, `plugin-sdk` & 3 Sample WASM Plugins
 - [ ] **Phase 6** — Ferrous Panel 1-Click Deploy, Dedicated Per-Site Linux User (`fcms_<slug>`), Nginx/FerrousX, Update/Backup/Uninstall Integration
@@ -106,9 +106,11 @@ ferrous-cms version [--json]
 │   ├── cli/                           # `ferrous-cms` standalone & Panel-managed binary
 │   └── modules/                       # Toggleable site modules: news, shop, company, portfolio
 ├── admin-ui/                          # React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (dev/build only)
+├── themes/                            # 4 built-in themes embedded via rust-embed (press, atelier, foundry, folio)
 └── docs/
     ├── architecture.md                # Full architecture & database schema reference
-    └── api-and-webhooks.md            # OpenAPI 3.1, HMAC webhook verification, media & backup guide
+    ├── api-and-webhooks.md            # OpenAPI 3.1, HMAC webhook verification, media & backup guide
+    └── themes-and-customizer.md       # Theme engine, child themes, safe ZIP installer & Live Customizer
 ```
 
 ---

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="{{ lang }}" data-font="{{ theme.font_pairing | default('atelier-serif') }}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ page_title }}</title>
+  <meta name="description" content="{{ page_description }}" />
+  {% if is_preview or no_index %}<meta name="robots" content="noindex, nofollow" />{% endif %}
+  <link rel="canonical" href="{{ canonical_url }}" />
+  <link rel="alternate" hreflang="vi" href="{{ public_url }}/?lang=vi" />
+  <link rel="alternate" hreflang="en" href="{{ public_url }}/?lang=en" />
+  <meta property="og:type" content="{{ og_type | default('website') }}" />
+  <meta property="og:title" content="{{ page_title }}" />
+  <meta property="og:description" content="{{ page_description }}" />
+  <meta property="og:url" content="{{ canonical_url }}" />
+  {% if og_image_url %}<meta property="og:image" content="{{ og_image_url }}" />{% endif %}
+  <link rel="stylesheet" href="/themes/{{ theme_slug }}/assets/theme.css" />
+  <link rel="stylesheet" href="/themes/{{ theme_slug }}/tokens.css{{ preview_query | default('') }}" />
+</head>
+<body class="fa-body fa-header-{{ theme.header_style | default('classic') }}">
+  <a class="fa-skip" href="#main-content">{% if lang == "en" %}Skip to storefront{% else %}Chuyển đến nội dung{% endif %}</a>
+
+  {% if is_preview %}
+  <div class="fa-preview-bar" role="status">
+    {% if lang == "en" %}PREVIEW MODE ({{ entry.status }}){% else %}CHẾ ĐỘ XEM TRƯỚC ({{ entry.status }}){% endif %}
+  </div>
+  {% endif %}
+
+  {% if theme.announcement_bar %}
+  <div class="fa-announce">{{ theme.announcement_bar }}</div>
+  {% endif %}
+
+  <header class="fa-header">
+    <div class="fa-container fa-header-inner">
+      <a class="fa-brand" href="/?lang={{ lang }}">{{ site_title }}</a>
+      <nav class="fa-nav" aria-label="Primary">
+        <a class="fa-nav-link" href="/?lang={{ lang }}">{% if lang == "en" %}Collection{% else %}Bộ sưu tập{% endif %}</a>
+        {% for item in header_menu %}
+          <a class="fa-nav-link" href="{{ item.url }}"{% if item.openInNewTab %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+      </nav>
+      <div class="fa-actions">
+        <a class="fa-util" href="/?lang=vi"{% if lang == "vi" %} aria-current="page"{% endif %}>VI</a>
+        <a class="fa-util" href="/?lang=en"{% if lang == "en" %} aria-current="page"{% endif %}>EN</a>
+        <button type="button" id="fc-theme-toggle" class="fa-ghost-btn">{{ lbl_dark_mode }}</button>
+        <a class="fa-cta-pill" href="/admin">{{ lbl_admin }}</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="fa-container fa-main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="fa-footer">
+    <div class="fa-container fa-footer-inner">
+      <div>
+        <div class="fa-footer-brand">{{ site_title }}</div>
+        <p class="fa-footer-copy">{{ theme.footer_text | default(lbl_powered_by) }}</p>
+      </div>
+      <div class="fa-footer-links">
+        {% for item in footer_menu %}
+          <a class="fa-util" href="{{ item.url }}"{% if item.openInNewTab %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+        <a class="fa-util" href="/api/v1/docs">OpenAPI</a>
+        <a class="fa-util" href="/healthz">healthz</a>
+      </div>
+    </div>
+  </footer>
+  <script src="/themes/{{ theme_slug }}/assets/theme.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+  <article class="fl-case-study">
+    <header class="fl-case-header">
+      <p class="fl-index-num">{{ entry.contentTypeSlug | upper }} · {{ entry.locale | upper }}</p>
+      <h1>{{ entry.title }}</h1>
+      {% if entry.excerpt %}<p class="fl-lead">{{ entry.excerpt }}</p>{% endif %}
+    </header>
+    {% include "partials/blocks.html" %}
+  </article>
+{% endblock %}

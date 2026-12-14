@@ -1,0 +1,58 @@
+<div class="fc-blocks">
+  {% for blk in entry.blocks %}
+    {% if blk.kind == "heading" %}
+      {% set lvl = blk.data.level | default(2) %}
+      {% if lvl == 1 %}<h1>{{ blk.data.text }}</h1>
+      {% elif lvl == 3 %}<h3>{{ blk.data.text }}</h3>
+      {% elif lvl == 4 %}<h4>{{ blk.data.text }}</h4>
+      {% else %}<h2>{{ blk.data.text }}</h2>{% endif %}
+    {% elif blk.kind == "paragraph" %}
+      <p>{{ blk.data.text }}</p>
+    {% elif blk.kind == "quote" %}
+      <blockquote class="fc-quote">
+        <p>{{ blk.data.text }}</p>
+        {% if blk.data.author %}<cite>— {{ blk.data.author }}</cite>{% endif %}
+      </blockquote>
+    {% elif blk.kind == "code" %}
+      <pre class="fc-code"><code>{{ blk.data.code }}</code></pre>
+    {% elif blk.kind == "list" %}
+      {% if blk.data.ordered %}
+        <ol class="fc-list">{% for it in blk.data.items %}<li>{{ it }}</li>{% endfor %}</ol>
+      {% else %}
+        <ul class="fc-list">{% for it in blk.data.items %}<li>{{ it }}</li>{% endfor %}</ul>
+      {% endif %}
+    {% elif blk.kind == "callout" %}
+      <aside class="fc-callout">
+        {% if blk.data.title %}<strong class="fc-callout-title">{{ blk.data.title }}</strong>{% endif %}
+        <p>{{ blk.data.text }}</p>
+      </aside>
+    {% elif blk.kind == "hero" %}
+      <section class="fc-hero-block">
+        <h2>{{ blk.data.headline }}</h2>
+        {% if blk.data.subheadline %}<p>{{ blk.data.subheadline }}</p>{% endif %}
+        {% if blk.data.ctaLabel and blk.data.ctaUrl %}
+          <a class="fc-btn" href="{{ blk.data.ctaUrl }}">{{ blk.data.ctaLabel }}</a>
+        {% endif %}
+      </section>
+    {% elif blk.kind == "cta" %}
+      <section class="fc-cta-block">
+        <h3>{{ blk.data.title }}</h3>
+        {% if blk.data.description %}<p>{{ blk.data.description }}</p>{% endif %}
+        {% if blk.data.buttonLabel and blk.data.buttonUrl %}
+          <a class="fc-btn" href="{{ blk.data.buttonUrl }}">{{ blk.data.buttonLabel }}</a>
+        {% endif %}
+      </section>
+    {% elif blk.kind == "image" %}
+      <figure class="fc-figure">
+        <picture>
+          {% if blk.data.avifUrl %}<source srcset="{{ blk.data.avifUrl }}" type="image/avif" />{% endif %}
+          {% if blk.data.webpUrl %}<source srcset="{{ blk.data.webpUrl }}" type="image/webp" />{% endif %}
+          <img src="{{ blk.data.url }}" alt="{{ blk.data.alt | default('') }}" loading="lazy" />
+        </picture>
+        {% if blk.data.caption %}<figcaption>{{ blk.data.caption }}</figcaption>{% endif %}
+      </figure>
+    {% elif blk.kind == "html" %}
+      <div class="fc-rich-html">{{ blk.data.html | default('') | sanitize_html }}</div>
+    {% endif %}
+  {% endfor %}
+</div>

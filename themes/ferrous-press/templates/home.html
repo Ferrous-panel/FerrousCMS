@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+  {% if not installed %}
+    <section class="fp-setup-box">
+      <p class="fp-kicker">FerrousCMS v{{ version }} · {{ db_driver }}</p>
+      <h1>{{ lbl_not_installed_title }}</h1>
+      <p class="fp-lead">{{ lbl_not_installed_desc }}</p>
+      <a class="fc-btn" href="/admin">{{ lbl_open_setup }} →</a>
+    </section>
+  {% else %}
+    {% if recent_entries | length > 0 %}
+      <section class="fp-frontpage" aria-label="{% if lang == 'en' %}Top Stories{% else %}Tin nổi bật{% endif %}">
+        {% set lead = recent_entries[0] %}
+        <article class="fp-lead-story">
+          <span class="fp-kicker">{{ lead.contentTypeSlug }} · {{ lead.locale | upper }}</span>
+          <h1 class="fp-lead-title">
+            <a href="/p/{{ lead.contentTypeSlug }}/{{ lead.slug }}?lang={{ lead.locale }}">{{ lead.title }}</a>
+          </h1>
+          {% if lead.excerpt %}<p class="fp-lead-excerpt">{{ lead.excerpt }}</p>{% endif %}
+          <a class="fp-read-more" href="/p/{{ lead.contentTypeSlug }}/{{ lead.slug }}?lang={{ lead.locale }}">
+            {% if lang == "en" %}Continue reading →{% else %}Đọc bài viết →{% endif %}
+          </a>
+        </article>
+
+        <aside class="fp-rail" aria-label="{% if lang == 'en' %}Latest Dispatches{% else %}Tin mới nhận{% endif %}">
+          <h2 class="fp-rail-heading">{% if lang == "en" %}Latest Dispatches{% else %}Mới xuất bản{% endif %}</h2>
+          {% if recent_entries | length > 1 %}
+            {% for entry in recent_entries %}
+              {% if not loop.first %}
+                <article class="fp-rail-item">
+                  <span class="fp-meta">{{ entry.contentTypeSlug }}</span>
+                  <h3><a href="/p/{{ entry.contentTypeSlug }}/{{ entry.slug }}?lang={{ entry.locale }}">{{ entry.title }}</a></h3>
+                  {% if entry.excerpt %}<p>{{ entry.excerpt }}</p>{% endif %}
+                </article>
+              {% endif %}
+            {% endfor %}
+          {% else %}
+            <p class="fp-empty-note">{% if lang == "en" %}Publish additional stories from Admin to populate the editorial rail.{% else %}Xuất bản thêm bài viết trong trang quản trị để hiển thị tại cột tin mới.{% endif %}</p>
+          {% endif %}
+        </aside>
+      </section>
+    {% else %}
+      <section class="fp-welcome-edition">
+        <p class="fp-kicker">Ferrous Press · v{{ version }}</p>
+        <h1>{{ site_title }}</h1>
+        <p class="fp-lead">{{ site_tagline }}</p>
+      </section>
+    {% endif %}
+
+    <section class="fp-desk-section" aria-labelledby="desks-heading">
+      <div class="fp-section-head">
+        <h2 id="desks-heading">{{ lbl_active_modules }}</h2>
+        <span class="fp-meta">{{ theme_name }}</span>
+      </div>
+      <div class="fp-desk-grid">
+        {% for m in modules %}
+          {% if m.enabled %}
+            <article class="fp-desk-card">
+              <span class="fp-kicker">{{ m.id }}</span>
+              <h3>{% if lang == "en" %}{{ m.nameEn }}{% else %}{{ m.nameVi }}{% endif %}</h3>
+              <p>{% if lang == "en" %}{{ m.descriptionEn }}{% else %}{{ m.descriptionVi }}{% endif %}</p>
+            </article>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

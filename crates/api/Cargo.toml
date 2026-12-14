@@ -13,6 +13,7 @@ axum = { workspace = true }
 axum-extra = { workspace = true }
 chrono = { workspace = true }
 ferrous-cms-core = { workspace = true }
+ferrous-cms-theme = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

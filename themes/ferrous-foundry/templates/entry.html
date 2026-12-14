@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+  <article class="ff-doc">
+    <header class="ff-doc-header">
+      <span class="ff-pill">{{ entry.contentTypeSlug }} · {{ entry.locale | upper }}</span>
+      <h1>{{ entry.title }}</h1>
+      {% if entry.excerpt %}<p class="ff-lead">{{ entry.excerpt }}</p>{% endif %}
+    </header>
+    {% include "partials/blocks.html" %}
+  </article>
+{% endblock %}

@@ -2262,6 +2262,115 @@ impl DbPool {
             )
             .collect())
     }
+
+    // ========================================================================
+    // Phase 3: Theme Customizer Settings & Theme Activation
+    // ========================================================================
+
+    pub async fn get_theme_customizer_values(
+        &self,
+        theme_slug: &str,
+    ) -> Result<std::collections::BTreeMap<String, String>, CoreError> {
+        match self {
+            Self::Sqlite(pool) => {
+                let row: Option<(String,)> =
+                    sqlx::query_as("SELECT values_json FROM theme_settings WHERE theme_slug = ?1")
+                        .bind(theme_slug)
+                        .fetch_optional(pool)
+                        .await?;
+                match row {
+                    Some((raw,)) => Ok(serde_json::from_str(&raw).unwrap_or_default()),
+                    None => Ok(std::collections::BTreeMap::new()),
+                }
+            }
+            Self::Postgres(pool) => {
+                let row: Option<(Value,)> =
+                    sqlx::query_as("SELECT values_json FROM theme_settings WHERE theme_slug = $1")
+                        .bind(theme_slug)
+                        .fetch_optional(pool)
+                        .await?;
+                match row {
+                    Some((val,)) => Ok(serde_json::from_value(val).unwrap_or_default()),
+                    None => Ok(std::collections::BTreeMap::new()),
+                }
+            }
+        }
+    }
+
+    pub async fn save_theme_customizer_values(
+        &self,
+        theme_slug: &str,
+        values: &std::collections::BTreeMap<String, String>,
+        updated_by: Option<&str>,
+    ) -> Result<(), CoreError> {
+        let now = Utc::now();
+        let val = serde_json::to_value(values)
+            .map_err(|e| CoreError::Internal(format!("serialize theme settings: {e}")))?;
+        match self {
+            Self::Sqlite(pool) => {
+                sqlx::query(
+                    "INSERT INTO theme_settings (theme_slug, values_json, updated_at, updated_by)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(theme_slug) DO UPDATE SET
+                        values_json = excluded.values_json,
+                        updated_at = excluded.updated_at,
+                        updated_by = excluded.updated_by",
+                )
+                .bind(theme_slug)
+                .bind(val.to_string())
+                .bind(now.to_rfc3339())
+                .bind(updated_by)
+                .execute(pool)
+                .await?;
+            }
+            Self::Postgres(pool) => {
+                sqlx::query(
+                    "INSERT INTO theme_settings (theme_slug, values_json, updated_at, updated_by)
+                     VALUES ($1, $2, $3, $4)
+                     ON CONFLICT (theme_slug) DO UPDATE SET
+                        values_json = EXCLUDED.values_json,
+                        updated_at = EXCLUDED.updated_at,
+                        updated_by = EXCLUDED.updated_by",
+                )
+                .bind(theme_slug)
+                .bind(&val)
+                .bind(now)
+                .bind(updated_by)
+                .execute(pool)
+                .await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn reset_theme_customizer_values(&self, theme_slug: &str) -> Result<(), CoreError> {
+        match self {
+            Self::Sqlite(pool) => {
+                sqlx::query("DELETE FROM theme_settings WHERE theme_slug = ?1")
+                    .bind(theme_slug)
+                    .execute(pool)
+                    .await?;
+            }
+            Self::Postgres(pool) => {
+                sqlx::query("DELETE FROM theme_settings WHERE theme_slug = $1")
+                    .bind(theme_slug)
+                    .execute(pool)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn set_active_theme(
+        &self,
+        theme_slug: &str,
+        fallback_public_url: &str,
+        actor_id: Option<&str>,
+    ) -> Result<crate::models::SiteSettings, CoreError> {
+        let mut settings = self.get_site_settings(fallback_public_url).await?;
+        settings.active_theme = theme_slug.to_string();
+        self.save_site_settings(settings, actor_id).await
+    }
 }
 
 // ============================================================================

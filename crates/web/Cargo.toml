@@ -30,3 +30,4 @@ image = { workspace = true }
 rand = { workspace = true }
 tower = { workspace = true }
 uuid = { workspace = true }
+zip = { workspace = true }

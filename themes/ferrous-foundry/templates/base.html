@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="{{ lang }}" data-font="{{ theme.font_pairing | default('precision-sans') }}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ page_title }}</title>
+  <meta name="description" content="{{ page_description }}" />
+  {% if is_preview or no_index %}<meta name="robots" content="noindex, nofollow" />{% endif %}
+  <link rel="canonical" href="{{ canonical_url }}" />
+  <link rel="alternate" hreflang="vi" href="{{ public_url }}/?lang=vi" />
+  <link rel="alternate" hreflang="en" href="{{ public_url }}/?lang=en" />
+  <meta property="og:type" content="{{ og_type | default('website') }}" />
+  <meta property="og:title" content="{{ page_title }}" />
+  <meta property="og:description" content="{{ page_description }}" />
+  <meta property="og:url" content="{{ canonical_url }}" />
+  {% if og_image_url %}<meta property="og:image" content="{{ og_image_url }}" />{% endif %}
+  <link rel="stylesheet" href="/themes/{{ theme_slug }}/assets/theme.css" />
+  <link rel="stylesheet" href="/themes/{{ theme_slug }}/tokens.css{{ preview_query | default('') }}" />
+</head>
+<body class="ff-body ff-header-{{ theme.header_style | default('split') }}">
+  <a class="ff-skip" href="#main-content">{% if lang == "en" %}Skip to content{% else %}Chuyển đến nội dung{% endif %}</a>
+
+  {% if is_preview %}
+  <div class="ff-preview-bar" role="status">
+    {% if lang == "en" %}PREVIEW MODE ({{ entry.status }}){% else %}CHẾ ĐỘ XEM TRƯỚC ({{ entry.status }}){% endif %}
+  </div>
+  {% endif %}
+
+  <header class="ff-header">
+    <div class="ff-container ff-header-inner">
+      <a class="ff-brand" href="/?lang={{ lang }}">
+        <span class="ff-mark" aria-hidden="true">F</span>
+        <span>{{ site_title }}</span>
+      </a>
+      <nav class="ff-nav" aria-label="Primary">
+        <a class="ff-nav-link" href="/?lang={{ lang }}">{% if lang == "en" %}Overview{% else %}Trang chủ{% endif %}</a>
+        {% for item in header_menu %}
+          <a class="ff-nav-link" href="{{ item.url }}"{% if item.openInNewTab %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+      </nav>
+      <div class="ff-controls">
+        <a class="ff-util" href="/?lang=vi"{% if lang == "vi" %} aria-current="page"{% endif %}>VI</a>
+        <a class="ff-util" href="/?lang=en"{% if lang == "en" %} aria-current="page"{% endif %}>EN</a>
+        <button type="button" id="fc-theme-toggle" class="ff-ghost-btn">{{ lbl_dark_mode }}</button>
+        <a class="ff-btn" href="/admin">{{ lbl_admin }}</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="ff-container ff-main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="ff-footer">
+    <div class="ff-container ff-footer-inner">
+      <div>
+        <div class="ff-footer-brand">{{ site_title }}</div>
+        <p class="ff-footer-copy">{{ theme.footer_text | default(lbl_powered_by) }}</p>
+      </div>
+      <div class="ff-footer-links">
+        {% for item in footer_menu %}
+          <a class="ff-util" href="{{ item.url }}"{% if item.openInNewTab %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+        <a class="ff-util" href="/api/v1/docs">OpenAPI 3.1</a>
+        <a class="ff-util" href="/healthz">healthz</a>
+      </div>
+    </div>
+  </footer>
+  <script src="/themes/{{ theme_slug }}/assets/theme.js" defer></script>
+</body>
+</html>

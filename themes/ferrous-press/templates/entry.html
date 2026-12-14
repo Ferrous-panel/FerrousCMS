@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+  <article class="fp-article">
+    <header class="fp-article-header">
+      <p class="fp-kicker">{{ entry.contentTypeSlug }} · {{ entry.locale | upper }}</p>
+      <h1 class="fp-article-title">{{ entry.title }}</h1>
+      {% if entry.excerpt %}<p class="fp-article-dek">{{ entry.excerpt }}</p>{% endif %}
+    </header>
+    {% include "partials/blocks.html" %}
+  </article>
+{% endblock %}

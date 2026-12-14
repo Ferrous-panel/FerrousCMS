@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+  <article class="fa-detail">
+    <header class="fa-detail-header">
+      <p class="fa-micro">{{ entry.contentTypeSlug }} · {{ entry.locale | upper }}</p>
+      <h1>{{ entry.title }}</h1>
+      {% if entry.excerpt %}<p class="fa-lead">{{ entry.excerpt }}</p>{% endif %}
+    </header>
+    {% include "partials/blocks.html" %}
+  </article>
+{% endblock %}

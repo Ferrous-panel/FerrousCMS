@@ -16,6 +16,13 @@ pub fn api_v1_router() -> Router<AppContext> {
         )
         .layer(DefaultBodyLimit::max(18 * 1024 * 1024));
 
+    let theme_upload_router = Router::new()
+        .route(
+            "/themes/install",
+            post(routes::themes::install_theme_from_zip),
+        )
+        .layer(DefaultBodyLimit::max(12 * 1024 * 1024));
+
     let json_router = Router::new()
         .route("/health", get(routes::system::get_health))
         // OpenAPI 3.1 specification & offline strict-CSP docs
@@ -116,6 +123,21 @@ pub fn api_v1_router() -> Router<AppContext> {
             "/menus/{id}",
             put(routes::menus::update_menu).delete(routes::menus::delete_menu),
         )
+        // Themes, Child Themes & Live Customizer
+        .route("/themes", get(routes::themes::get_themes))
+        .route("/themes/{slug}", delete(routes::themes::uninstall_theme))
+        .route(
+            "/themes/{slug}/activate",
+            post(routes::themes::activate_theme),
+        )
+        .route(
+            "/themes/{slug}/customize",
+            get(routes::themes::get_theme_customizer).put(routes::themes::put_theme_customizer),
+        )
+        .route(
+            "/themes/{slug}/reset",
+            post(routes::themes::reset_theme_customizer),
+        )
         // Webhooks (SSRF-guarded, HMAC-SHA256)
         .route(
             "/webhooks",
@@ -149,5 +171,7 @@ pub fn api_v1_router() -> Router<AppContext> {
         )
         .layer(DefaultBodyLimit::max(1024 * 1024));
 
-    json_router.merge(media_upload_router)
+    json_router
+        .merge(media_upload_router)
+        .merge(theme_upload_router)
 }

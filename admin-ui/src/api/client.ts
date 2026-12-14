@@ -334,6 +334,59 @@ export interface BackupManifest {
   files: { path: string; sizeBytes: number; sha256: string }[];
 }
 
+// ============================================================================
+// Phase 3: Themes, Child Themes & Live Customizer
+// ============================================================================
+
+export type CustomizerFieldType = 'color' | 'select' | 'range' | 'text' | 'boolean';
+
+export interface CustomizerFieldDto {
+  key: string;
+  labelVi: string;
+  labelEn: string;
+  fieldType: CustomizerFieldType;
+  default: string;
+  options: string[];
+  min: number | null;
+  max: number | null;
+  cssVar: string | null;
+  cssUnit: string | null;
+  section: string;
+}
+
+export interface ThemeWithState {
+  slug: string;
+  name: string;
+  version: string;
+  category: string;
+  parent: string;
+  author: string;
+  license: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  previewPalette: string[];
+  supports: {
+    darkMode: boolean;
+    modules: string[];
+  };
+  isBuiltin: boolean;
+  inheritanceChain: string[];
+  customizer: CustomizerFieldDto[];
+  isActive: boolean;
+  values: Record<string, string>;
+}
+
+export interface ThemesListResponse {
+  activeTheme: string;
+  themes: ThemeWithState[];
+}
+
+export interface CustomizerResponse {
+  theme: Omit<ThemeWithState, 'isActive' | 'values'>;
+  isActive: boolean;
+  values: Record<string, string>;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;

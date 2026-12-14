@@ -1,0 +1,78 @@
+slug = "ferrous-folio"
+name = "Ferrous Folio"
+version = "1.0.0"
+category = "portfolio"
+parent = ""
+author = "FerrousCMS Contributors"
+license = "MIT OR Apache-2.0"
+description_vi = "Giao diện portfolio & studio sáng tạo phong cách Swiss typographic: không gian phòng tranh trắng/đen tối giản, đánh số dự án sắc sảo và nhịp đọc case study tập trung."
+description_en = "Swiss typographic gallery theme for studios & personal portfolios: stark monochrome canvas, oversized display hierarchy, numbered project index, and case-study reading rhythm."
+preview_palette = ["#FFFFFF", "#F4F4F5", "#C2410C", "#09090B"]
+
+[supports]
+dark_mode = true
+modules = ["portfolio", "news"]
+
+[[customizer]]
+key = "accent_color"
+label_vi = "Màu nhấn triển lãm"
+label_en = "Gallery Accent Color"
+field_type = "color"
+default = "#C2410C"
+css_var = "--fc-accent"
+section = "colors"
+
+[[customizer]]
+key = "surface_tint"
+label_vi = "Màu nền phòng tranh (Light)"
+label_en = "Gallery Canvas (Light)"
+field_type = "color"
+default = "#FFFFFF"
+css_var = "--fc-bg-light"
+section = "colors"
+
+[[customizer]]
+key = "font_pairing"
+label_vi = "Hệ chữ hiển thị"
+label_en = "Display Typography"
+field_type = "select"
+default = "swiss-grotesque"
+options = ["swiss-grotesque", "gallery-serif"]
+section = "typography"
+
+[[customizer]]
+key = "container_width"
+label_vi = "Chiều rộng phòng tranh (px)"
+label_en = "Gallery Max Width (px)"
+field_type = "range"
+default = "1240"
+min = 1000
+max = 1440
+css_var = "--fc-container"
+css_unit = "px"
+section = "layout"
+
+[[customizer]]
+key = "header_style"
+label_vi = "Kiểu thanh đầu trang"
+label_en = "Header Style"
+field_type = "select"
+default = "minimal"
+options = ["minimal", "centered"]
+section = "header"
+
+[[customizer]]
+key = "availability_note"
+label_vi = "Trạng thái nhận dự án"
+label_en = "Studio Availability Status"
+field_type = "text"
+default = "Available for Q1–Q2 design & Rust engineering commissions"
+section = "header"
+
+[[customizer]]
+key = "footer_text"
+label_vi = "Dòng chân trang studio"
+label_en = "Studio Footer Colophon"
+field_type = "text"
+default = "Selected Works · Published with FerrousCMS."
+section = "footer"

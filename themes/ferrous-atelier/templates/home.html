@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+  {% if not installed %}
+    <section class="fa-lookbook">
+      <p class="fa-micro">FerrousCMS v{{ version }} · {{ db_driver }}</p>
+      <h1>{{ lbl_not_installed_title }}</h1>
+      <p class="fa-lead">{{ lbl_not_installed_desc }}</p>
+      <a class="fa-cta-pill" href="/admin">{{ lbl_open_setup }} →</a>
+    </section>
+  {% else %}
+    <section class="fa-lookbook">
+      <p class="fa-micro">{{ theme_name }} · CURATED COLLECTION</p>
+      <h1>{{ site_title }}</h1>
+      <p class="fa-lead">{{ site_tagline }}</p>
+    </section>
+
+    <section class="fa-trust-strip" aria-label="{% if lang == 'en' %}Storefront Guarantees{% else %}Cam kết cửa hàng{% endif %}">
+      <div>
+        <span class="fa-micro">01 · SERVER-VERIFIED PRICING</span>
+        <p>{% if lang == "en" %}Integer currency calculation strictly verified on the Rust server.{% else %}Giá & tổng đơn hàng tính bằng số nguyên an toàn tuyệt đối ở server Rust.{% endif %}</p>
+      </div>
+      <div>
+        <span class="fa-micro">02 · COD & VIETQR READY</span>
+        <p>{% if lang == "en" %}Built-in cash on delivery and instant VietQR bank transfers.{% else %}Tích hợp sẵn COD và chuyển khoản VietQR, mở rộng cổng thanh toán qua WASM.{% endif %}</p>
+      </div>
+      <div>
+        <span class="fa-micro">03 · AVIF & WEBP MEDIA</span>
+        <p>{% if lang == "en" %}Automatic responsive product imagery for instant mobile load times.{% else %}Ảnh sản phẩm tự động tối ưu WebP/AVIF siêu nhẹ trên di động.{% endif %}</p>
+      </div>
+    </section>
+
+    {% if recent_entries | length > 0 %}
+    <section class="fa-section" aria-labelledby="catalog-heading">
+      <h2 id="catalog-heading">{% if lang == "en" %}Featured Highlights{% else %}Nổi bật tại cửa hàng{% endif %}</h2>
+      <div class="fa-grid">
+        {% for entry in recent_entries %}
+          <article class="fa-card">
+            <span class="fa-micro">{{ entry.contentTypeSlug }}</span>
+            <h3><a href="/p/{{ entry.contentTypeSlug }}/{{ entry.slug }}?lang={{ entry.locale }}">{{ entry.title }}</a></h3>
+            {% if entry.excerpt %}<p>{{ entry.excerpt }}</p>{% endif %}
+          </article>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="fa-section" aria-labelledby="modules-heading">
+      <h2 id="modules-heading">{{ lbl_active_modules }}</h2>
+      <div class="fa-grid">
+        {% for m in modules %}
+          {% if m.enabled %}
+            <article class="fa-card">
+              <span class="fa-micro">{{ m.id }}</span>
+              <h3>{% if lang == "en" %}{{ m.nameEn }}{% else %}{{ m.nameVi }}{% endif %}</h3>
+              <p>{% if lang == "en" %}{{ m.descriptionEn }}{% else %}{{ m.descriptionVi }}{% endif %}</p>
+            </article>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

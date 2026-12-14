@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="{{ lang }}" data-font="{{ theme.font_pairing | default('editorial-serif') }}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ page_title }}</title>
+  <meta name="description" content="{{ page_description }}" />
+  {% if is_preview or no_index %}<meta name="robots" content="noindex, nofollow" />{% endif %}
+  <link rel="canonical" href="{{ canonical_url }}" />
+  <link rel="alternate" hreflang="vi" href="{{ public_url }}/?lang=vi" />
+  <link rel="alternate" hreflang="en" href="{{ public_url }}/?lang=en" />
+  <meta property="og:type" content="{{ og_type | default('website') }}" />
+  <meta property="og:title" content="{{ page_title }}" />
+  <meta property="og:description" content="{{ page_description }}" />
+  <meta property="og:url" content="{{ canonical_url }}" />
+  {% if og_image_url %}<meta property="og:image" content="{{ og_image_url }}" />{% endif %}
+  <link rel="stylesheet" href="/themes/{{ theme_slug }}/assets/theme.css" />
+  <link rel="stylesheet" href="/themes/{{ theme_slug }}/tokens.css{{ preview_query | default('') }}" />
+</head>
+<body class="fp-body fp-header-{{ theme.header_style | default('masthead') }}">
+  <a class="fp-skip" href="#main-content">{% if lang == "en" %}Skip to main content{% else %}Chuyển đến nội dung chính{% endif %}</a>
+
+  {% if is_preview %}
+  <div class="fp-preview-bar" role="status">
+    {% if lang == "en" %}PREVIEW MODE ({{ entry.status }}) — Temporary link, excluded from search engines.{% else %}CHẾ ĐỘ XEM TRƯỚC ({{ entry.status }}) — Liên kết tạm thời, không lập chỉ mục tìm kiếm.{% endif %}
+  </div>
+  {% endif %}
+
+  <header class="fp-header">
+    <div class="fp-container fp-utility-bar">
+      <span class="fp-edition">{{ theme.edition_label | default('Độc lập · Sắc sảo · Thời sự') }}</span>
+      <div class="fp-utility-right">
+        <a class="fp-util-link" href="/?lang=vi"{% if lang == "vi" %} aria-current="page"{% endif %}>VI</a>
+        <span aria-hidden="true">·</span>
+        <a class="fp-util-link" href="/?lang=en"{% if lang == "en" %} aria-current="page"{% endif %}>EN</a>
+        <button type="button" id="fc-theme-toggle" class="fp-toggle-btn">{{ lbl_dark_mode }}</button>
+        <a class="fp-util-link fp-admin-link" href="/admin">{{ lbl_admin }}</a>
+      </div>
+    </div>
+
+    <div class="fp-container fp-masthead">
+      <a class="fp-brand" href="/?lang={{ lang }}">{{ site_title }}</a>
+      {% if site_tagline %}<p class="fp-tagline">{{ site_tagline }}</p>{% endif %}
+    </div>
+
+    <nav class="fp-nav-bar" aria-label="{% if lang == 'en' %}Primary Navigation{% else %}Điều hướng chính{% endif %}">
+      <div class="fp-container fp-nav-inner">
+        <a class="fp-nav-link" href="/?lang={{ lang }}">{% if lang == "en" %}Front Page{% else %}Trang nhất{% endif %}</a>
+        {% for item in header_menu %}
+          <a class="fp-nav-link" href="{{ item.url }}"{% if item.openInNewTab %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+      </div>
+    </nav>
+  </header>
+
+  <main id="main-content" class="fp-container fp-main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="fp-footer">
+    <div class="fp-container fp-footer-inner">
+      <div>
+        <div class="fp-footer-brand">{{ site_title }}</div>
+        <p class="fp-footer-copy">{{ theme.footer_text | default(lbl_powered_by) }}</p>
+      </div>
+      <div class="fp-footer-links">
+        {% for item in footer_menu %}
+          <a class="fp-util-link" href="{{ item.url }}"{% if item.openInNewTab %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+        <a class="fp-util-link" href="/api/v1/docs">OpenAPI</a>
+        <a class="fp-util-link" href="/healthz">healthz</a>
+      </div>
+    </div>
+  </footer>
+  <script src="/themes/{{ theme_slug }}/assets/theme.js" defer></script>
+</body>
+</html>

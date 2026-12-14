@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+  {% if not installed %}
+    <section class="ff-hero-grid">
+      <div class="ff-bento-card">
+        <span class="ff-pill">FerrousCMS v{{ version }} · {{ db_driver }}</span>
+        <h1>{{ lbl_not_installed_title }}</h1>
+        <p class="ff-lead">{{ lbl_not_installed_desc }}</p>
+        <a class="ff-btn ff-btn-lg" href="/admin">{{ lbl_open_setup }} →</a>
+      </div>
+    </section>
+  {% else %}
+    <section class="ff-hero">
+      <div class="ff-hero-copy">
+        {% if theme.hero_badge %}<span class="ff-pill">{{ theme.hero_badge }}</span>{% endif %}
+        <h1>{{ site_title }}</h1>
+        <p class="ff-lead">{{ site_tagline }}</p>
+        <div class="ff-hero-actions">
+          <a class="ff-btn ff-btn-lg" href="/admin">{{ lbl_admin }} →</a>
+          <a class="ff-btn-outline" href="/api/v1/docs">OpenAPI 3.1</a>
+        </div>
+      </div>
+      <div class="ff-telemetry">
+        <div class="ff-stat">
+          <span class="ff-stat-label">ENGINE</span>
+          <strong class="ff-stat-val">Rust · Axum</strong>
+        </div>
+        <div class="ff-stat">
+          <span class="ff-stat-label">DATABASE</span>
+          <strong class="ff-stat-val">{{ db_driver | upper }}</strong>
+        </div>
+        <div class="ff-stat">
+          <span class="ff-stat-label">THEME</span>
+          <strong class="ff-stat-val">{{ theme_slug }}</strong>
+        </div>
+        <div class="ff-stat">
+          <span class="ff-stat-label">VERSION</span>
+          <strong class="ff-stat-val">v{{ version }}</strong>
+        </div>
+      </div>
+    </section>
+
+    {% if recent_entries | length > 0 %}
+    <section class="ff-section" aria-labelledby="solutions-heading">
+      <h2 id="solutions-heading">{% if lang == "en" %}Latest Pages & Insights{% else %}Nội dung & Giải pháp{% endif %}</h2>
+      <div class="ff-bento-grid">
+        {% for entry in recent_entries %}
+          <article class="ff-bento-card">
+            <span class="ff-tag">{{ entry.contentTypeSlug }}</span>
+            <h3><a href="/p/{{ entry.contentTypeSlug }}/{{ entry.slug }}?lang={{ entry.locale }}">{{ entry.title }}</a></h3>
+            {% if entry.excerpt %}<p>{{ entry.excerpt }}</p>{% endif %}
+          </article>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="ff-section" aria-labelledby="modules-heading">
+      <h2 id="modules-heading">{{ lbl_active_modules }}</h2>
+      <div class="ff-bento-grid">
+        {% for m in modules %}
+          {% if m.enabled %}
+            <article class="ff-bento-card">
+              <span class="ff-tag">{{ m.id }}</span>
+              <h3>{% if lang == "en" %}{{ m.nameEn }}{% else %}{{ m.nameVi }}{% endif %}</h3>
+              <p>{% if lang == "en" %}{{ m.descriptionEn }}{% else %}{{ m.descriptionVi }}{% endif %}</p>
+            </article>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

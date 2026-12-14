@@ -6,5 +6,6 @@ pub mod menus;
 pub mod openapi;
 pub mod setup;
 pub mod system;
+pub mod themes;
 pub mod users;
 pub mod webhooks;

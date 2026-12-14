@@ -1,0 +1,78 @@
+slug = "ferrous-press"
+name = "Ferrous Press"
+version = "1.0.0"
+category = "news"
+parent = ""
+author = "FerrousCMS Contributors"
+license = "MIT OR Apache-2.0"
+description_vi = "Giao diện báo điện tử & tạp chí chuẩn tòa soạn: chữ serif biên tập sắc nét, bố cục trang nhất đa cột, tối ưu tốc độ đọc và SEO."
+description_en = "Editorial broadsheet & magazine theme with crisp serif headlines, multi-column frontpage hierarchy, and distraction-free reading."
+preview_palette = ["#FAF9F5", "#FFFFFF", "#B91C1C", "#141413"]
+
+[supports]
+dark_mode = true
+modules = ["news", "company"]
+
+[[customizer]]
+key = "accent_color"
+label_vi = "Màu nhấn tòa soạn"
+label_en = "Editorial Accent Color"
+field_type = "color"
+default = "#B91C1C"
+css_var = "--fc-accent"
+section = "colors"
+
+[[customizer]]
+key = "surface_tint"
+label_vi = "Màu nền giấy (Light)"
+label_en = "Paper Background (Light)"
+field_type = "color"
+default = "#FAF9F5"
+css_var = "--fc-bg-light"
+section = "colors"
+
+[[customizer]]
+key = "font_pairing"
+label_vi = "Bộ phông chữ"
+label_en = "Typography Pairing"
+field_type = "select"
+default = "editorial-serif"
+options = ["editorial-serif", "modern-sans", "classic-mono"]
+section = "typography"
+
+[[customizer]]
+key = "container_width"
+label_vi = "Chiều rộng trang (px)"
+label_en = "Container Max Width (px)"
+field_type = "range"
+default = "1160"
+min = 960
+max = 1360
+css_var = "--fc-container"
+css_unit = "px"
+section = "layout"
+
+[[customizer]]
+key = "header_style"
+label_vi = "Kiểu đầu trang (Header)"
+label_en = "Header Layout"
+field_type = "select"
+default = "masthead"
+options = ["masthead", "compact", "centered"]
+section = "header"
+
+[[customizer]]
+key = "edition_label"
+label_vi = "Dòng tiêu ngữ đầu trang"
+label_en = "Masthead Edition Tagline"
+field_type = "text"
+default = "Độc lập · Sắc sảo · Thời sự"
+section = "header"
+
+[[customizer]]
+key = "footer_text"
+label_vi = "Dòng bản quyền chân trang"
+label_en = "Footer Copyright Notice"
+field_type = "text"
+default = "Xuất bản bằng FerrousCMS — Thuần Rust."
+section = "footer"

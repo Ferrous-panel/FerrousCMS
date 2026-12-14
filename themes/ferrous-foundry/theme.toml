@@ -1,0 +1,78 @@
+slug = "ferrous-foundry"
+name = "Ferrous Foundry"
+version = "1.0.0"
+category = "company"
+parent = ""
+author = "FerrousCMS Contributors"
+license = "MIT OR Apache-2.0"
+description_vi = "Giao diện công ty công nghệ & landing page kỹ thuật chính xác: lưới kiến trúc tinh gọn, tông cam Ferrous nổi bật trên nền slate sắc nét, khối CTA & bento rõ ràng."
+description_en = "Precision engineering company & SaaS landing theme featuring architectural grid geometry, signature Ferrous orange on crisp slate, and modular bento sections."
+preview_palette = ["#F8FAFC", "#FFFFFF", "#C2410C", "#0F172A"]
+
+[supports]
+dark_mode = true
+modules = ["company", "news", "portfolio"]
+
+[[customizer]]
+key = "accent_color"
+label_vi = "Màu nhấn thương hiệu"
+label_en = "Primary Brand Color"
+field_type = "color"
+default = "#C2410C"
+css_var = "--fc-accent"
+section = "colors"
+
+[[customizer]]
+key = "surface_tint"
+label_vi = "Màu nền tổng thể (Light)"
+label_en = "Page Surface (Light)"
+field_type = "color"
+default = "#F8FAFC"
+css_var = "--fc-bg-light"
+section = "colors"
+
+[[customizer]]
+key = "font_pairing"
+label_vi = "Kiểu chữ kỹ thuật"
+label_en = "Typography Style"
+field_type = "select"
+default = "precision-sans"
+options = ["precision-sans", "technical-mono"]
+section = "typography"
+
+[[customizer]]
+key = "container_width"
+label_vi = "Chiều rộng khung (px)"
+label_en = "Max Container Width (px)"
+field_type = "range"
+default = "1180"
+min = 980
+max = 1380
+css_var = "--fc-container"
+css_unit = "px"
+section = "layout"
+
+[[customizer]]
+key = "header_style"
+label_vi = "Bố cục Header"
+label_en = "Header Layout"
+field_type = "select"
+default = "split"
+options = ["split", "centered"]
+section = "header"
+
+[[customizer]]
+key = "hero_badge"
+label_vi = "Nhãn trạng thái Hero"
+label_en = "Hero Status Badge"
+field_type = "text"
+default = "PURE RUST INFRASTRUCTURE · ZERO NODE IN PRODUCTION"
+section = "header"
+
+[[customizer]]
+key = "footer_text"
+label_vi = "Thông tin chân trang công ty"
+label_en = "Company Footer Line"
+field_type = "text"
+default = "Ferrous Foundry · Xây dựng trên FerrousCMS & Ferrous Panel."
+section = "footer"

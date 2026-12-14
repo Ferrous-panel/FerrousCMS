@@ -293,6 +293,63 @@ pub async fn get_openapi_json() -> Json<Value> {
     );
     add_path(
         &mut paths,
+        "/themes",
+        &[(
+            "get",
+            "Themes",
+            "List built-in and installed themes with customizer schemas & active values",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/themes/install",
+        &[(
+            "post",
+            "Themes",
+            "Install a theme or child theme from a safe .zip archive (anti-zip-slip)",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/themes/{slug}",
+        &[("delete", "Themes", "Uninstall a non-active custom theme")],
+    );
+    add_path(
+        &mut paths,
+        "/themes/{slug}/activate",
+        &[(
+            "post",
+            "Themes",
+            "Activate a theme for public SSR rendering",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/themes/{slug}/customize",
+        &[
+            (
+                "get",
+                "Themes",
+                "Get theme customizer schema and effective values",
+            ),
+            (
+                "put",
+                "Themes",
+                "Validate and save Live Customizer token values",
+            ),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/themes/{slug}/reset",
+        &[(
+            "post",
+            "Themes",
+            "Reset a theme's customizer settings to defaults",
+        )],
+    );
+    add_path(
+        &mut paths,
         "/webhooks",
         &[
             (

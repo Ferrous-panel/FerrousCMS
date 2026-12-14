@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu as MenuIcon,
   Moon,
+  Palette,
   Settings,
   ShieldCheck,
   Sun,
@@ -37,6 +38,7 @@ import { MenusPage } from './pages/MenusPage';
 import { SecurityPage } from './pages/SecurityPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SetupWizardPage } from './pages/SetupWizardPage';
+import { ThemesPage } from './pages/ThemesPage';
 import { UsersPage } from './pages/UsersPage';
 import { WebhooksPage } from './pages/WebhooksPage';
 
@@ -46,6 +48,7 @@ type NavKey =
   | 'content_types'
   | 'media'
   | 'menus'
+  | 'themes'
   | 'webhooks'
   | 'backups'
   | 'users'
@@ -194,6 +197,15 @@ export function App() {
       visible: hasPermission(user, 'menus.manage') || hasPermission(user, 'content.read'),
     },
     {
+      key: 'themes',
+      label: tr(lang, 'Giao diện & Theme', 'Themes & Customizer'),
+      icon: Palette,
+      visible:
+        hasPermission(user, 'themes.manage') ||
+        hasPermission(user, 'settings.read') ||
+        hasPermission(user, 'settings.write'),
+    },
+    {
       key: 'webhooks',
       label: tr(lang, 'Webhooks & API', 'Webhooks & API'),
       icon: Webhook,
@@ -331,6 +343,7 @@ export function App() {
         {nav === 'content_types' && <ContentTypesPage lang={lang} user={user} />}
         {nav === 'media' && <MediaPage lang={lang} user={user} />}
         {nav === 'menus' && <MenusPage lang={lang} user={user} />}
+        {nav === 'themes' && <ThemesPage lang={lang} user={user} />}
         {nav === 'webhooks' && <WebhooksPage lang={lang} />}
         {nav === 'backups' && <BackupsPage lang={lang} />}
         {nav === 'users' && <UsersPage lang={lang} currentUser={user} />}
