@@ -10,11 +10,17 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 ## Architecture Highlights
 
 - **Single Production Binary (Zero Node.js in Production)**: Node.js is strictly used at development/build time for `admin-ui/`. Production compiles the React/Tailwind bundle directly into the `ferrous-cms` binary via `rust-embed`.
-- **Dual Database (`SQLx`)**: First-class migrations and parameterized repositories for both **PostgreSQL 15+** and **SQLite 3 (WAL + FK)**.
+- **Dual Database (`SQLx`)**: First-class migrations (`0001_core.sql`, `0002_cms_core.sql`) and parameterized repositories for both **PostgreSQL 15+** and **SQLite 3 (WAL + FK + FTS5)**.
+- **Core CMS Engine**:
+  - **Dynamic Content Types & Taxonomies**: Create custom content types from the Admin UI with typed custom fields (`text`, `textarea`, `number`, `boolean`, `select`, `date`, `media`, `relation`) enforced server-side, plus multilingual taxonomies & terms.
+  - **Drag-and-Drop Block Editor**: 10 structured block kinds (`heading`, `paragraph`, `image` with responsive `<picture>` AVIF/WebP/fallback, `quote`, `code`, `list`, `callout`, `hero`, `cta`, `html` sanitized via `ammonia`), drafts, scheduled publishing background worker, immutable revision history with 1-click restore, and temporary tokenized previews (`/preview/{token}` with `X-Robots-Tag: noindex, nofollow`).
+  - **Safe Media Library**: Magic-byte format verification (PNG/JPEG/WebP/GIF — blocks SVG XSS), decompression-bomb guard (max 8192px / 32MP), off-worker `spawn_blocking` + `Semaphore(4)` pipeline generating resized (`320w`, `800w`, `1600w`) **WebP & AVIF** variants, and symlink/traversal-proof serving under `/media/*`.
+  - **Navigation Menus**: Multilingual `header` / `footer` / `mobile` / `sidebar` menus rendered live on public SSR pages.
+  - **REST API + OpenAPI 3.1 + SSRF-Guarded Webhooks**: Live `/api/v1/openapi.json` and offline strict-CSP `/api/v1/docs`, plus HMAC-SHA256 signed webhooks with DNS-pinned SSRF protection (blocks loopback, RFC1918, CGNAT, link-local/metadata IPs) and delivery logs.
+  - **Crash-Consistent Backup & Restore (`.tar.zst`)**: SQLite `VACUUM INTO` / PostgreSQL JSON snapshot + `media/` + SHA-256 `manifest.json`, with anti-zip-slip / anti-symlink / checksum-verified restore via both Admin UI and CLI.
 - **Defense-in-Depth Security**:
   - Workspace-wide `#![forbid(unsafe_code)]`, strict Clippy denies (`unwrap_used`, `expect_used`, `panic`, `await_holding_lock`, `indexing_slicing`), release `overflow-checks = true`.
-  - **Argon2id** password hashing on Tokio's blocking pool (zero async starvation).
-  - **HttpOnly, SameSite=Strict** (+ `Secure` over HTTPS) session cookies, server-bound **CSRF tokens**, strict same-origin `Origin` verification, bounded sliding-window rate limiting + account lockouts, strict **CSP** (zero inline scripts), and **RFC 6238 TOTP 2FA** (ChaCha20-Poly1305 AEAD encrypted secrets, server-rendered SVG QR codes, 8 hashed one-time recovery codes, session token rotation on 2FA verification).
+  - **Argon2id** password hashing on Tokio's blocking pool, **HttpOnly + SameSite=Strict** session cookies, server-bound **CSRF tokens**, strict same-origin `Origin` verification, bounded sliding-window rate limiting + account lockouts, strict **CSP** (zero inline scripts), and **RFC 6238 TOTP 2FA** (ChaCha20-Poly1305 AEAD encrypted secrets, server SVG QR codes, 8 hashed recovery codes, session rotation).
   - **MiniJinja Template Sandbox**: HTML auto-escaping by default, `ammonia` rich-HTML sanitization, bounded recursion and instruction fuel limits.
 
 ---
@@ -22,7 +28,7 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 ## Implementation Progress
 
 - [x] **Phase 1 — Workspace, Dual DB (PG/SQLite), Core Auth/RBAC/2FA, Audit Log, i18n (`vi`/`en`), Setup Wizard (Web + CLI), Public SSR Foundation & Embedded Admin UI**
-- [ ] **Phase 2** — Dynamic Content Types, Drag-and-Drop Block Editor, Revisions/Scheduling/Preview, Media Library (resize + WebP/AVIF), Menus, OpenAPI 3.1, Webhooks & `.tar.zst` Backup/Restore
+- [x] **Phase 2 — Dynamic Content Types, Drag-and-Drop Block Editor, Revisions/Scheduling/Preview, Media Library (resize + WebP/AVIF), Menus, OpenAPI 3.1, Webhooks & `.tar.zst` Backup/Restore**
 - [ ] **Phase 3** — Theme Engine, Child Themes, Safe ZIP Installer, Live Customizer & 4 Built-in Themes (`ferrous-press`, `ferrous-atelier`, `ferrous-foundry`, `ferrous-folio`)
 - [ ] **Phase 4** — Full Site Modules (`news`, `shop` with server-side `i64` money + COD/VietQR, `company`, `portfolio`)
 - [ ] **Phase 5** — Wasmtime Plugin Sandbox, Permission Approval Flow, `plugin-sdk` & 3 Sample WASM Plugins
@@ -46,9 +52,10 @@ cargo build --release --bin ferrous-cms
 Open:
 - Public SSR site: `http://127.0.0.1:8080/`
 - First-Run Setup Wizard / Admin UI: `http://127.0.0.1:8080/admin`
+- Interactive OpenAPI 3.1 Docs: `http://127.0.0.1:8080/api/v1/docs` (spec at `/api/v1/openapi.json`)
 - Health probes: `http://127.0.0.1:8080/healthz` and `/readyz`
 
-### 3. Non-Interactive CLI Install (PostgreSQL or SQLite)
+### 3. Non-Interactive CLI Install, Backup & Restore
 ```bash
 printf '%s' 'ChangeMe-StrongPass-2026!' | ./target/release/ferrous-cms \
   --database-url "sqlite://./data/ferrous-cms.sqlite3?mode=rwc" \
@@ -60,6 +67,12 @@ printf '%s' 'ChangeMe-StrongPass-2026!' | ./target/release/ferrous-cms \
   --admin-user admin \
   --admin-email admin@example.com \
   --admin-pass-stdin
+
+# Create crash-consistent .tar.zst backup (DB + media + SHA-256 manifest)
+./target/release/ferrous-cms backup --output ./my-site-backup.tar.zst
+
+# Verify SHA-256 checksums and restore
+./target/release/ferrous-cms restore --input ./my-site-backup.tar.zst
 ```
 
 ### 4. CLI Commands
@@ -67,6 +80,8 @@ printf '%s' 'ChangeMe-StrongPass-2026!' | ./target/release/ferrous-cms \
 ferrous-cms serve [--config cms.toml] [--bind 127.0.0.1:8080] [--database-url ...]
 ferrous-cms migrate [--database-url ...]
 ferrous-cms install --admin-user ... --admin-email ... --admin-pass-stdin [--profile news|shop|company|portfolio]
+ferrous-cms backup [--output path.tar.zst]
+ferrous-cms restore --input path.tar.zst
 ferrous-cms user list | create | reset-password
 ferrous-cms health --url http://127.0.0.1:8080/healthz
 ferrous-cms version [--json]
@@ -79,12 +94,12 @@ ferrous-cms version [--json]
 ```text
 ├── Cargo.toml
 ├── migrations/
-│   ├── sqlite/                        # SQLite 3 WAL migrations
-│   └── postgres/                      # PostgreSQL 15+ migrations
+│   ├── sqlite/                        # SQLite 3 WAL + FTS5 migrations
+│   └── postgres/                      # PostgreSQL 15+ GIN migrations
 ├── crates/
-│   ├── core/                          # Dual DB (SQLx), Config, Argon2id, TOTP 2FA, RBAC, Audit, i18n
-│   ├── api/                           # Axum REST API (/api/v1/*), CSRF/Origin/RateLimit/CSP middleware
-│   ├── web/                           # MiniJinja sandboxed public SSR + rust-embed Admin UI + /healthz
+│   ├── core/                          # Dual DB (SQLx), Auth/2FA/RBAC, CMS repo, WebP/AVIF media, Webhooks, Backup/Restore
+│   ├── api/                           # Axum REST API (/api/v1/*), OpenAPI 3.1, CSRF/Origin/RateLimit/CSP middleware
+│   ├── web/                           # MiniJinja sandboxed public SSR, /p/*, /preview/*, /media/*, rust-embed Admin UI
 │   ├── theme/                         # MiniJinja sandbox, ammonia sanitizer, theme manifest loader
 │   ├── plugin-host/                   # Plugin manifest validation & Wasmtime sandbox host
 │   ├── plugin-sdk/                    # Shared plugin ABI/manifest SDK
@@ -92,7 +107,8 @@ ferrous-cms version [--json]
 │   └── modules/                       # Toggleable site modules: news, shop, company, portfolio
 ├── admin-ui/                          # React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (dev/build only)
 └── docs/
-    └── architecture.md                # Full architecture & database schema reference
+    ├── architecture.md                # Full architecture & database schema reference
+    └── api-and-webhooks.md            # OpenAPI 3.1, HMAC webhook verification, media & backup guide
 ```
 
 ---
@@ -100,10 +116,10 @@ ferrous-cms version [--json]
 ## Verification Commands
 
 ```bash
+cd admin-ui && npm run build
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cd admin-ui && npm run build
 ```
 
 ## License

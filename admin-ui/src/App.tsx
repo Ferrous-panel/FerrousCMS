@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  Archive,
   FileSearch,
+  FileText,
+  Image as ImageIcon,
+  Layers,
   LayoutDashboard,
   LogOut,
+  Menu as MenuIcon,
   Moon,
   Settings,
   ShieldCheck,
   Sun,
   Users,
+  Webhook,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -21,14 +27,31 @@ import {
 } from './api/client';
 import { tr, UiLang } from './i18n';
 import { AuditLogPage } from './pages/AuditLogPage';
+import { BackupsPage } from './pages/BackupsPage';
+import { ContentTypesPage } from './pages/ContentTypesPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { EntriesPage } from './pages/EntriesPage';
 import { LoginPage } from './pages/LoginPage';
+import { MediaPage } from './pages/MediaPage';
+import { MenusPage } from './pages/MenusPage';
 import { SecurityPage } from './pages/SecurityPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SetupWizardPage } from './pages/SetupWizardPage';
 import { UsersPage } from './pages/UsersPage';
+import { WebhooksPage } from './pages/WebhooksPage';
 
-type NavKey = 'dashboard' | 'users' | 'security' | 'settings' | 'audit';
+type NavKey =
+  | 'dashboard'
+  | 'entries'
+  | 'content_types'
+  | 'media'
+  | 'menus'
+  | 'webhooks'
+  | 'backups'
+  | 'users'
+  | 'security'
+  | 'settings'
+  | 'audit';
 
 export function App() {
   const [bootLoading, setBootLoading] = useState(true);
@@ -144,6 +167,45 @@ export function App() {
       visible: hasPermission(user, 'dashboard.read'),
     },
     {
+      key: 'entries',
+      label: tr(lang, 'Nội dung & Block', 'Content & Blocks'),
+      icon: FileText,
+      visible: hasPermission(user, 'content.read'),
+    },
+    {
+      key: 'content_types',
+      label: tr(lang, 'Content Types & Tags', 'Content Types & Tags'),
+      icon: Layers,
+      visible:
+        hasPermission(user, 'content_types.read') ||
+        hasPermission(user, 'content_types.manage') ||
+        hasPermission(user, 'content.read'),
+    },
+    {
+      key: 'media',
+      label: tr(lang, 'Thư viện Media', 'Media Library'),
+      icon: ImageIcon,
+      visible: hasPermission(user, 'media.read'),
+    },
+    {
+      key: 'menus',
+      label: tr(lang, 'Menu điều hướng', 'Navigation Menus'),
+      icon: MenuIcon,
+      visible: hasPermission(user, 'menus.manage') || hasPermission(user, 'content.read'),
+    },
+    {
+      key: 'webhooks',
+      label: tr(lang, 'Webhooks & API', 'Webhooks & API'),
+      icon: Webhook,
+      visible: hasPermission(user, 'webhooks.manage') || hasPermission(user, 'settings.write'),
+    },
+    {
+      key: 'backups',
+      label: tr(lang, 'Sao lưu & Khôi phục', 'Backups & Restore'),
+      icon: Archive,
+      visible: hasPermission(user, 'backups.manage'),
+    },
+    {
       key: 'users',
       label: tr(lang, 'Người dùng & RBAC', 'Users & RBAC'),
       icon: Users,
@@ -195,7 +257,7 @@ export function App() {
           </a>
         </div>
 
-        <nav className="p-3 space-y-1 flex-1">
+        <nav className="p-3 space-y-1 flex-1 overflow-y-auto">
           {navItems
             .filter((item) => item.visible)
             .map((item) => {
@@ -265,6 +327,12 @@ export function App() {
 
       <main className="flex-1 p-5 sm:p-8 overflow-y-auto">
         {nav === 'dashboard' && <DashboardPage lang={lang} />}
+        {nav === 'entries' && <EntriesPage lang={lang} user={user} />}
+        {nav === 'content_types' && <ContentTypesPage lang={lang} user={user} />}
+        {nav === 'media' && <MediaPage lang={lang} user={user} />}
+        {nav === 'menus' && <MenusPage lang={lang} user={user} />}
+        {nav === 'webhooks' && <WebhooksPage lang={lang} />}
+        {nav === 'backups' && <BackupsPage lang={lang} />}
         {nav === 'users' && <UsersPage lang={lang} currentUser={user} />}
         {nav === 'security' && (
           <SecurityPage lang={lang} user={user} onUserChanged={refreshAuth} />

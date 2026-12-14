@@ -1,5 +1,6 @@
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
+use ferrous_cms_core::backup::{create_backup, restore_backup};
 use ferrous_cms_core::config::Config;
 use ferrous_cms_core::models::{validate_password, SiteProfile, CMS_VERSION};
 use ferrous_cms_core::repo::{CreateUserParams, InitialInstallParams};
@@ -37,7 +38,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Run the HTTP server (Public SSR + Embedded Admin UI + REST API).
+    /// Run the HTTP server (Public SSR + Embedded Admin UI + REST API + Scheduled Publisher).
     Serve {
         /// Override bind address (e.g. 127.0.0.1:8080).
         #[arg(long)]
@@ -69,6 +70,18 @@ enum Command {
         /// Read admin password from the specified environment variable name.
         #[arg(long)]
         admin_pass_env: Option<String>,
+    },
+    /// Create a crash-consistent `.tar.zst` backup (DB + media + SHA-256 manifest).
+    Backup {
+        /// Optional custom destination path (defaults to `<data_dir>/backups/ferrous-cms-<ts>.tar.zst`).
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Verify SHA-256 manifest and restore a `.tar.zst` backup archive.
+    Restore {
+        /// Path to the `.tar.zst` archive to restore.
+        #[arg(long)]
+        input: PathBuf,
     },
     /// Manage CMS users directly from CLI.
     User {
@@ -197,6 +210,20 @@ async fn main() -> Result<()> {
             println!("Migrations up to date (driver={})", ctx.db.driver_name());
             Ok(())
         }
+        Command::Backup { ref output } => {
+            let cfg = load_effective_config(&cli, None)?;
+            let ctx = AppContext::init(cfg).await?;
+            let summary = create_backup(&ctx, output.clone()).await?;
+            println!("{}", serde_json::to_string_pretty(&summary)?);
+            Ok(())
+        }
+        Command::Restore { ref input } => {
+            let cfg = load_effective_config(&cli, None)?;
+            let ctx = AppContext::init(cfg).await?;
+            let manifest = restore_backup(&ctx, input.clone()).await?;
+            println!("{}", serde_json::to_string_pretty(&manifest)?);
+            Ok(())
+        }
         Command::Install {
             ref site_title,
             ref site_tagline,
@@ -307,6 +334,7 @@ async fn main() -> Result<()> {
             let cfg = load_effective_config(&cli, bind.as_deref())?;
             let addr = cfg.bind_addr;
             let ctx = AppContext::init(cfg).await?;
+            let scheduler = ctx.spawn_background_scheduler();
             let app = build_app_router(ctx.clone());
             let listener = TcpListener::bind(addr)
                 .await
@@ -317,13 +345,15 @@ async fn main() -> Result<()> {
                 version = CMS_VERSION,
                 "FerrousCMS server listening"
             );
-            axum::serve(
+            let res = axum::serve(
                 listener,
                 app.into_make_service_with_connect_info::<SocketAddr>(),
             )
             .with_graceful_shutdown(shutdown_signal())
             .await
-            .context("HTTP server exited with error")?;
+            .context("HTTP server exited with error");
+            scheduler.abort();
+            res?;
             Ok(())
         }
     }

@@ -9,8 +9,19 @@ use axum::Router;
 use ferrous_cms_core::AppContext;
 
 pub fn api_v1_router() -> Router<AppContext> {
-    Router::new()
+    let media_upload_router = Router::new()
+        .route(
+            "/media",
+            get(routes::media::list_media).post(routes::media::upload_media),
+        )
+        .layer(DefaultBodyLimit::max(18 * 1024 * 1024));
+
+    let json_router = Router::new()
         .route("/health", get(routes::system::get_health))
+        // OpenAPI 3.1 specification & offline strict-CSP docs
+        .route("/openapi.json", get(routes::openapi::get_openapi_json))
+        .route("/docs", get(routes::openapi::get_openapi_docs_html))
+        .route("/docs.js", get(routes::openapi::get_openapi_docs_js))
         // First-run setup
         .route("/setup/status", get(routes::setup::get_setup_status))
         .route("/setup/install", post(routes::setup::post_setup_install))
@@ -49,5 +60,94 @@ pub fn api_v1_router() -> Router<AppContext> {
             "/users/{id}/reset-password",
             post(routes::users::reset_user_password),
         )
-        .layer(DefaultBodyLimit::max(1024 * 1024))
+        // Dynamic Content Types & Taxonomies
+        .route(
+            "/content-types",
+            get(routes::content::list_content_types).post(routes::content::create_content_type),
+        )
+        .route(
+            "/content-types/{id}",
+            put(routes::content::update_content_type).delete(routes::content::delete_content_type),
+        )
+        .route(
+            "/taxonomies",
+            get(routes::content::list_taxonomies).post(routes::content::create_taxonomy),
+        )
+        .route("/terms", get(routes::content::list_terms))
+        .route(
+            "/taxonomies/{id}/terms",
+            get(routes::content::list_taxonomy_terms).post(routes::content::create_term),
+        )
+        .route("/terms/{id}", delete(routes::content::delete_term))
+        // Block-based Entries, Revisions & Tokenized Previews
+        .route(
+            "/entries",
+            get(routes::content::list_entries).post(routes::content::create_entry),
+        )
+        .route(
+            "/entries/{id}",
+            get(routes::content::get_entry)
+                .put(routes::content::update_entry)
+                .delete(routes::content::delete_entry),
+        )
+        .route(
+            "/entries/{id}/revisions",
+            get(routes::content::list_entry_revisions),
+        )
+        .route(
+            "/entries/{id}/revisions/{rev_id}/restore",
+            post(routes::content::restore_entry_revision),
+        )
+        .route(
+            "/entries/{id}/preview-token",
+            post(routes::content::create_preview_token),
+        )
+        // Media metadata & deletion (upload uses media_upload_router above)
+        .route(
+            "/media/{id}",
+            put(routes::media::update_media_meta).delete(routes::media::delete_media),
+        )
+        // Navigation Menus
+        .route(
+            "/menus",
+            get(routes::menus::list_menus).post(routes::menus::create_menu),
+        )
+        .route(
+            "/menus/{id}",
+            put(routes::menus::update_menu).delete(routes::menus::delete_menu),
+        )
+        // Webhooks (SSRF-guarded, HMAC-SHA256)
+        .route(
+            "/webhooks",
+            get(routes::webhooks::list_webhooks).post(routes::webhooks::create_webhook),
+        )
+        .route(
+            "/webhooks/{id}",
+            put(routes::webhooks::update_webhook).delete(routes::webhooks::delete_webhook),
+        )
+        .route(
+            "/webhooks/{id}/deliveries",
+            get(routes::webhooks::list_deliveries),
+        )
+        .route("/webhooks/{id}/test", post(routes::webhooks::test_webhook))
+        // Backup & Restore (.tar.zst)
+        .route(
+            "/backups",
+            get(routes::backups::get_backups).post(routes::backups::post_backup),
+        )
+        .route(
+            "/backups/{filename}/download",
+            get(routes::backups::download_backup),
+        )
+        .route(
+            "/backups/{filename}/restore",
+            post(routes::backups::post_restore_backup),
+        )
+        .route(
+            "/backups/{filename}",
+            delete(routes::backups::delete_backup),
+        )
+        .layer(DefaultBodyLimit::max(1024 * 1024));
+
+    json_router.merge(media_upload_router)
 }

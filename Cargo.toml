@@ -71,6 +71,12 @@ zeroize = { version = "1.8", features = ["derive"] }
 ammonia = "4.0"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
+# Media, archives & URLs (Phase 2)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "avif"] }
+tar = "0.4"
+zstd = "0.13"
+url = "2.5"
+
 # Errors, time, IDs, logging, CLI
 thiserror = "2.0"
 anyhow = "1.0"
@@ -91,6 +97,12 @@ ferrous-cms-mod-news = { path = "crates/modules/news" }
 ferrous-cms-mod-shop = { path = "crates/modules/shop" }
 ferrous-cms-mod-company = { path = "crates/modules/company" }
 ferrous-cms-mod-portfolio = { path = "crates/modules/portfolio" }
+
+[profile.dev.package.rav1e]
+opt-level = 3
+
+[profile.dev.package.ravif]
+opt-level = 3
 
 [profile.release]
 overflow-checks = true

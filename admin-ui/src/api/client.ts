@@ -93,6 +93,247 @@ export interface PublicSession {
   expiresAt: string;
 }
 
+// ============================================================================
+// Phase 2: CMS Content Types, Entries, Blocks, Media, Menus, Webhooks, Backups
+// ============================================================================
+
+export type FieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'boolean'
+  | 'select'
+  | 'date'
+  | 'media'
+  | 'relation';
+
+export interface FieldSchema {
+  key: string;
+  labelVi: string;
+  labelEn: string;
+  fieldType: FieldType;
+  required: boolean;
+  options: string[];
+  targetContentType?: string;
+}
+
+export interface ContentType {
+  id: string;
+  slug: string;
+  name: Record<string, string>;
+  description: string;
+  moduleOwner: string;
+  hasArchive: boolean;
+  urlPrefix: string;
+  schema: FieldSchema[];
+  icon: string;
+  isSystem: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaxonomyRecord {
+  id: string;
+  slug: string;
+  name: Record<string, string>;
+  hierarchical: boolean;
+  contentTypeSlugs: string[];
+  createdAt: string;
+}
+
+export interface TermRecord {
+  id: string;
+  taxonomyId: string;
+  locale: string;
+  slug: string;
+  name: string;
+  description: string;
+  parentId: string | null;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export type BlockKind =
+  | 'heading'
+  | 'paragraph'
+  | 'image'
+  | 'quote'
+  | 'code'
+  | 'list'
+  | 'callout'
+  | 'hero'
+  | 'cta'
+  | 'html';
+
+export interface ContentBlock {
+  id: string;
+  kind: BlockKind;
+  data: Record<string, unknown>;
+}
+
+export interface EntrySeo {
+  metaTitle: string;
+  metaDescription: string;
+  ogImageUrl: string;
+  canonicalUrl: string;
+  noIndex: boolean;
+}
+
+export interface EntryRelationItem {
+  fieldKey: string;
+  targetEntryId: string;
+  sortOrder: number;
+}
+
+export type EntryStatus = 'draft' | 'scheduled' | 'published' | 'archived';
+
+export interface EntryRecord {
+  id: string;
+  contentTypeId: string;
+  contentTypeSlug: string;
+  translationGroupId: string;
+  locale: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  status: EntryStatus;
+  blocks: ContentBlock[];
+  fields: Record<string, unknown>;
+  seo: EntrySeo;
+  featuredMediaId: string | null;
+  authorId: string | null;
+  isFeatured: boolean;
+  termIds: string[];
+  relations: EntryRelationItem[];
+  publishedAt: string | null;
+  scheduledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EntriesListResponse {
+  items: EntryRecord[];
+  total: number;
+}
+
+export interface EntryRevision {
+  id: string;
+  entryId: string;
+  versionNum: number;
+  title: string;
+  excerpt: string;
+  blocks: ContentBlock[];
+  fields: Record<string, unknown>;
+  seo: EntrySeo;
+  changeNote: string;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface PreviewTokenResponse {
+  previewUrl: string;
+  token: string;
+  expiresAt: string;
+}
+
+export interface MediaVariantFile {
+  path: string;
+  url: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  mimeType: string;
+}
+
+export interface MediaVariants {
+  webp?: MediaVariantFile;
+  avif?: MediaVariantFile;
+  thumbWebp?: MediaVariantFile;
+  thumbAvif?: MediaVariantFile;
+  mediumWebp?: MediaVariantFile;
+  mediumAvif?: MediaVariantFile;
+  largeWebp?: MediaVariantFile;
+  largeAvif?: MediaVariantFile;
+}
+
+export interface MediaItem {
+  id: string;
+  filename: string;
+  storagePath: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  sha256: string;
+  alt: Record<string, string>;
+  caption: Record<string, string>;
+  variants: MediaVariants;
+  uploadedBy: string | null;
+  createdAt: string;
+}
+
+export interface MenuItemNode {
+  id: string;
+  label: string;
+  url: string;
+  openInNewTab: boolean;
+  children: MenuItemNode[];
+}
+
+export interface MenuRecord {
+  id: string;
+  slug: string;
+  name: string;
+  location: string;
+  locale: string;
+  items: MenuItemNode[];
+  updatedAt: string;
+}
+
+export interface PublicWebhook {
+  id: string;
+  name: string;
+  targetUrl: string;
+  events: string[];
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatedWebhookResponse {
+  webhook: PublicWebhook;
+  signingSecret: string;
+}
+
+export interface WebhookDeliveryRecord {
+  id: string;
+  webhookId: string;
+  eventName: string;
+  payload: Record<string, unknown>;
+  attempt: number;
+  statusCode: number | null;
+  responseSnippet: string;
+  deliveredAt: string | null;
+  createdAt: string;
+}
+
+export interface BackupSummary {
+  filename: string;
+  sizeBytes: number;
+  sha256: string;
+  dbDriver: string;
+  createdAt: string;
+}
+
+export interface BackupManifest {
+  formatVersion: number;
+  cmsVersion: string;
+  dbDriver: string;
+  createdAt: string;
+  files: { path: string; sizeBytes: number; sha256: string }[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -122,28 +363,7 @@ export function hasPermission(user: PublicUser | null, perm: string): boolean {
   return user.permissions.includes('*') || user.permissions.includes(perm);
 }
 
-export async function apiRequest<T>(
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
-  path: string,
-  body?: unknown,
-): Promise<T> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  if (method !== 'GET' && currentCsrfToken) {
-    headers['X-CSRF-Token'] = currentCsrfToken;
-  }
-
-  const res = await fetch(path, {
-    method,
-    credentials: 'same-origin',
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-
+async function parseJsonOrThrow<T>(res: Response): Promise<T> {
   const text = await res.text();
   let parsed: Record<string, unknown> = {};
   if (text) {
@@ -168,4 +388,45 @@ export async function apiRequest<T>(
   }
 
   return parsed as unknown as T;
+}
+
+export async function apiRequest<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (method !== 'GET' && currentCsrfToken) {
+    headers['X-CSRF-Token'] = currentCsrfToken;
+  }
+
+  const res = await fetch(path, {
+    method,
+    credentials: 'same-origin',
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  return parseJsonOrThrow<T>(res);
+}
+
+export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (currentCsrfToken) {
+    headers['X-CSRF-Token'] = currentCsrfToken;
+  }
+  const res = await fetch(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+    body: formData,
+  });
+  return parseJsonOrThrow<T>(res);
 }

@@ -1,4 +1,10 @@
 pub mod auth;
+pub mod backups;
+pub mod content;
+pub mod media;
+pub mod menus;
+pub mod openapi;
 pub mod setup;
 pub mod system;
 pub mod users;
+pub mod webhooks;

@@ -1,16 +1,16 @@
-# FerrousCMS Architecture & Phase 1 Reference
+# FerrousCMS Architecture Reference
 
 ## 1. Crate Responsibilities
 
 | Crate | Responsibility |
 | :--- | :--- |
-| `crates/core` (`ferrous-cms-core`) | Configuration (`cms.toml` + `FERROUS_CMS_*` env + `0600` AEAD `secret.key`), dual-driver SQLx `DbPool` (`sqlite` WAL & `postgres`), embedded migrations, Argon2id password hashing (`spawn_blocking`), RFC 6238 TOTP 2FA (SVG QR + recovery codes), RBAC, audit logging, i18n (`vi`/`en`), and strict input validators. |
-| `crates/api` (`ferrous-cms-api`) | Axum `/api/v1/*` handlers, structured `ApiErrorEnvelope` with `X-Request-Id`, security headers middleware (strict CSP, `nosniff`, `X-Frame-Options: DENY`, HSTS), trusted-proxy IP resolution, `HttpOnly; SameSite=Strict` session cookies, server-bound CSRF verification, and 2FA challenge gating. |
-| `crates/web` (`ferrous-cms-web`) | Sandboxed MiniJinja public SSR router (`/`), design-token CSS + minimal progressive JS (zero inline scripts), `/healthz` & `/readyz` probes, and `rust-embed` delivery of the compiled `admin-ui/dist/` bundle under `/admin`. |
+| `crates/core` (`ferrous-cms-core`) | Configuration (`cms.toml` + `FERROUS_CMS_*` env + `0600` AEAD `secret.key`), dual-driver SQLx `DbPool` (`sqlite` WAL + FTS5 & `postgres` GIN), embedded migrations (`0001_core.sql`, `0002_cms_core.sql`), Argon2id password hashing (`spawn_blocking`), RFC 6238 TOTP 2FA (SVG QR + recovery codes), RBAC, audit logging, i18n (`vi`/`en`), dynamic Content Types/Taxonomies/Entries/Revisions/Scheduling/Previews repository, WebP/AVIF media processing (`spawn_blocking` + `Semaphore(4)`), SSRF-guarded HMAC-SHA256 webhooks, and `.tar.zst` SHA-256 backup/restore. |
+| `crates/api` (`ferrous-cms-api`) | Axum `/api/v1/*` handlers, OpenAPI 3.1 (`/openapi.json`, strict-CSP `/docs`), structured `ApiErrorEnvelope` with `X-Request-Id`, security headers middleware (strict CSP, `nosniff`, `X-Frame-Options: DENY`, HSTS), trusted-proxy IP resolution, `HttpOnly; SameSite=Strict` session cookies, server-bound CSRF verification, isolated 18 MiB body cap on `/media`, and 2FA challenge gating. |
+| `crates/web` (`ferrous-cms-web`) | Sandboxed MiniJinja public SSR router (`/`, `/p/{type_slug}/{slug}`, `/preview/{token}` with `X-Robots-Tag: noindex, nofollow`), safe canonicalized `/media/{*path}` serving, design-token CSS + minimal progressive JS (zero inline scripts), `/healthz` & `/readyz` probes, and `rust-embed` delivery of the compiled `admin-ui/dist/` bundle under `/admin`. |
 | `crates/theme` (`ferrous-cms-theme`) | Sandboxed MiniJinja environment (`AutoEscape::Html`, fuel limit `50_000`, recursion cap `32`, `ammonia` `sanitize_html` filter) and `ThemeManifest` (`theme.toml`) schema. |
 | `crates/plugin-sdk` & `crates/plugin-host` | Plugin manifest & permission definitions (`api_version = 1`, memory/time/fuel limits) ready for Wasmtime sandboxing in Phase 5. |
 | `crates/modules/{news,shop,company,portfolio}` | Modular site capability crates registered into the CMS module catalog and independently toggleable per site. |
-| `crates/cli` (`ferrous-cms`) | Single production executable providing `serve`, `migrate`, `install` (non-interactive stdin/env password), `user`, `health`, and `version`. |
+| `crates/cli` (`ferrous-cms`) | Single production executable providing `serve` (with background scheduled-publish worker), `migrate`, `install` (non-interactive stdin/env password), `backup`, `restore`, `user`, `health`, and `version`. |
 
 ## 2. Authentication, CSRF & 2FA Security Flow
 
@@ -24,24 +24,11 @@
 3. **CSRF Defense**:
    - Every cookie-authenticated `POST`/`PUT`/`PATCH`/`DELETE` request must satisfy both `Origin == Host/:authority` (when present) and constant-time match of `X-CSRF-Token == session.csrf_token`.
 
-## 3. Phase 1 REST API Endpoints (`/api/v1`)
+## 3. Database Schema Migrations
 
-| Endpoint | Auth / Permission | Purpose |
-| :--- | :--- | :--- |
-| `GET /healthz`, `GET /readyz`, `GET /api/v1/health` | Public | Liveness & readiness probes (compatible with Ferrous Panel). |
-| `GET /api/v1/setup/status` | Public | Check installation status, version, DB driver, default locale. |
-| `POST /api/v1/setup/install` | Public (one-time atomic, `409` after) | Create initial `super_admin`, site settings, starter profile, and session. |
-| `POST /api/v1/auth/login` | Public (rate-limited) | Password login; initiates 2FA challenge if enabled. |
-| `POST /api/v1/auth/2fa/verify` | Partial session + CSRF | Verify TOTP or recovery code and rotate session token. |
-| `GET /api/v1/auth/me` | Partial/Full session | Inspect current session state and retrieve in-memory CSRF token. |
-| `POST /api/v1/auth/logout` | Partial/Full session + CSRF | Revoke session and clear cookie. |
-| `POST /api/v1/auth/change-password` | Authenticated + CSRF | Verify old password, update Argon2id hash, revoke all old sessions, issue fresh session. |
-| `POST /api/v1/auth/2fa/setup` | Authenticated + CSRF | Generate encrypted TOTP secret, `otpauth://` URI, and server-rendered SVG QR. |
-| `POST /api/v1/auth/2fa/enable` | Authenticated + CSRF | Verify 6-digit code, activate 2FA, return 8 one-time recovery codes. |
-| `POST /api/v1/auth/2fa/disable` | Authenticated + CSRF | Disable 2FA (requires current password + valid TOTP/recovery code). |
-| `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{id}` | Authenticated (+ CSRF on DELETE) | List and revoke active sessions. |
-| `GET /api/v1/system/overview` | `dashboard.read` | Live DB stats, active modules, settings, and recent audit logs. |
-| `GET /api/v1/settings`, `PUT /api/v1/settings` | `settings.read` / `settings.write` | Read and update site metadata, locales (`vi`/`en`), and module toggles. |
-| `GET /api/v1/roles` | `roles.read` / `users.read` / `users.manage` | List RBAC roles and permissions. |
-| `GET/POST /api/v1/users`, `PUT/DELETE /api/v1/users/{id}`, `POST /api/v1/users/{id}/reset-password` | `users.read` / `users.manage` | Full RBAC user lifecycle with last-`super_admin` and self-lockout guards. |
-| `GET /api/v1/audit-logs` | `audit.read` | Paginated immutable audit log with action filter. |
+- `0001_core.sql` (SQLite & PostgreSQL): `site_settings`, `users`, `roles`, `role_permissions`, `user_roles`, `sessions`, `audit_logs`.
+- `0002_cms_core.sql` (SQLite & PostgreSQL): `content_types` (seeded `post`, `page`), `media_items`, `entries` (+ `entries_fts` FTS5 in SQLite / `search_tsv` GIN in Postgres), `entry_revisions`, `entry_relations`, `entry_preview_tokens`, `taxonomies` (seeded `category`, `tag`), `terms`, `entry_terms`, `menus`, `webhooks`, `webhook_deliveries`.
+
+## 4. REST API Overview (`/api/v1`)
+
+See [`docs/api-and-webhooks.md`](api-and-webhooks.md) or browse the live OpenAPI 3.1 documentation at `/api/v1/docs` (`/api/v1/openapi.json`).

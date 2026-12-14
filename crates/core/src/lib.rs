@@ -1,10 +1,15 @@
+pub mod backup;
+pub mod cms_models;
+pub mod cms_repo;
 pub mod config;
 pub mod db;
 pub mod error;
 pub mod i18n;
+pub mod media;
 pub mod models;
 pub mod repo;
 pub mod security;
+pub mod webhooks;
 
 use crate::config::Config;
 use crate::db::DbPool;
@@ -51,6 +56,46 @@ impl AppContext {
             uptime_seconds: self.uptime_seconds(),
             active_modules: settings.active_modules,
             active_theme: settings.active_theme,
+        })
+    }
+
+    /// Runs one tick of the scheduled-content publisher (can be called by the background task or tests).
+    pub async fn run_scheduled_publish_tick(&self) -> Result<Vec<String>, CoreError> {
+        let published = self.db.publish_due_scheduled_entries().await?;
+        for entry_id in &published {
+            let _ = self
+                .db
+                .append_audit_log(
+                    None,
+                    "scheduler",
+                    "127.0.0.1",
+                    "entry.published",
+                    "entry",
+                    entry_id,
+                    serde_json::json!({ "trigger": "scheduled" }),
+                )
+                .await;
+            webhooks::dispatch_webhook_event(
+                self.clone(),
+                "entry.published",
+                serde_json::json!({ "entryId": entry_id, "trigger": "scheduled" }),
+            );
+        }
+        Ok(published)
+    }
+
+    /// Spawns a lightweight background scheduler publishing due scheduled entries every 30s.
+    pub fn spawn_background_scheduler(&self) -> tokio::task::JoinHandle<()> {
+        let ctx = self.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(30));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                if let Err(err) = ctx.run_scheduled_publish_tick().await {
+                    tracing::warn!(error = %err, "scheduled publish tick failed");
+                }
+            }
         })
     }
 }
