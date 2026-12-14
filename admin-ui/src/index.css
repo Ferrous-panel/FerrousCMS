@@ -1,0 +1,8 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --fc-accent: #ea580c;
+  --fc-accent-hover: #c2410c;
+}

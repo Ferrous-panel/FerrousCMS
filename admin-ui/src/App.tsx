@@ -1,0 +1,277 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  FileSearch,
+  LayoutDashboard,
+  LogOut,
+  Moon,
+  Settings,
+  ShieldCheck,
+  Sun,
+  Users,
+} from 'lucide-react';
+import {
+  apiRequest,
+  AuthStateResponse,
+  clearCsrfToken,
+  hasPermission,
+  PublicUser,
+  setCsrfToken,
+  SetupStatusResponse,
+} from './api/client';
+import { tr, UiLang } from './i18n';
+import { AuditLogPage } from './pages/AuditLogPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { LoginPage } from './pages/LoginPage';
+import { SecurityPage } from './pages/SecurityPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { SetupWizardPage } from './pages/SetupWizardPage';
+import { UsersPage } from './pages/UsersPage';
+
+type NavKey = 'dashboard' | 'users' | 'security' | 'settings' | 'audit';
+
+export function App() {
+  const [bootLoading, setBootLoading] = useState(true);
+  const [setupStatus, setSetupStatus] = useState<SetupStatusResponse | null>(null);
+  const [user, setUser] = useState<PublicUser | null>(null);
+  const [requires2fa, setRequires2fa] = useState(false);
+  const [nav, setNav] = useState<NavKey>('dashboard');
+  const [lang, setLang] = useState<UiLang>('vi');
+  const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+  }, [dark]);
+
+  const refreshAuth = useCallback(async () => {
+    try {
+      const me = await apiRequest<AuthStateResponse>('GET', '/api/v1/auth/me');
+      setCsrfToken(me.csrfToken);
+      setRequires2fa(me.requires2fa);
+      setUser(me.authenticated ? me.user : null);
+      if (me.user?.locale === 'en' || me.user?.locale === 'vi') {
+        setLang(me.user.locale);
+      }
+    } catch {
+      clearCsrfToken();
+      setRequires2fa(false);
+      setUser(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const st = await apiRequest<SetupStatusResponse>('GET', '/api/v1/setup/status');
+        if (!active) return;
+        setSetupStatus(st);
+        if (st.defaultLocale === 'en' || st.defaultLocale === 'vi') {
+          setLang(st.defaultLocale);
+        }
+        if (st.installed) {
+          await refreshAuth();
+        }
+      } finally {
+        if (active) setBootLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [refreshAuth]);
+
+  async function handleLogout() {
+    try {
+      await apiRequest('POST', '/api/v1/auth/logout');
+    } catch {
+      // ignore transport errors on logout
+    }
+    clearCsrfToken();
+    setUser(null);
+    setRequires2fa(false);
+  }
+
+  if (bootLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
+        FerrousCMS…
+      </div>
+    );
+  }
+
+  if (setupStatus && !setupStatus.installed) {
+    return (
+      <SetupWizardPage
+        lang={lang}
+        dbDriver={setupStatus.dbDriver}
+        version={setupStatus.version}
+        onLangChange={setLang}
+        onComplete={(createdUser, settings) => {
+          setSetupStatus({
+            ...setupStatus,
+            installed: true,
+            defaultLocale: settings.defaultLocale,
+          });
+          setUser(createdUser);
+          setRequires2fa(false);
+          setNav('dashboard');
+        }}
+      />
+    );
+  }
+
+  if (!user) {
+    return (
+      <LoginPage
+        lang={lang}
+        initialRequires2fa={requires2fa}
+        onLangChange={setLang}
+        onAuthenticated={(u) => {
+          setUser(u);
+          setRequires2fa(false);
+          setNav('dashboard');
+        }}
+      />
+    );
+  }
+
+  const navItems: { key: NavKey; label: string; icon: typeof LayoutDashboard; visible: boolean }[] = [
+    {
+      key: 'dashboard',
+      label: tr(lang, 'Tổng quan', 'Dashboard'),
+      icon: LayoutDashboard,
+      visible: hasPermission(user, 'dashboard.read'),
+    },
+    {
+      key: 'users',
+      label: tr(lang, 'Người dùng & RBAC', 'Users & RBAC'),
+      icon: Users,
+      visible: hasPermission(user, 'users.read') || hasPermission(user, 'users.manage'),
+    },
+    {
+      key: 'security',
+      label: tr(lang, 'Bảo mật & 2FA', 'Security & 2FA'),
+      icon: ShieldCheck,
+      visible: true,
+    },
+    {
+      key: 'settings',
+      label: tr(lang, 'Cài đặt & Module', 'Settings & Modules'),
+      icon: Settings,
+      visible: hasPermission(user, 'settings.read') || hasPermission(user, 'settings.write'),
+    },
+    {
+      key: 'audit',
+      label: tr(lang, 'Nhật ký Audit', 'Audit Log'),
+      icon: FileSearch,
+      visible: hasPermission(user, 'audit.read'),
+    },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col md:flex-row bg-slate-50 dark:bg-slate-950">
+      <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-orange-600 text-white font-bold flex items-center justify-center text-sm">
+              FC
+            </div>
+            <div>
+              <div className="font-bold text-sm leading-tight">FerrousCMS</div>
+              <div className="text-[11px] text-slate-500 font-mono">
+                v{setupStatus?.version ?? '0.1.0'} · {setupStatus?.dbDriver ?? 'db'}
+              </div>
+            </div>
+          </div>
+          <a
+            href="/healthz"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Health endpoint"
+            className="text-emerald-600 dark:text-emerald-400"
+          >
+            <Activity className="w-4 h-4" />
+          </a>
+        </div>
+
+        <nav className="p-3 space-y-1 flex-1">
+          {navItems
+            .filter((item) => item.visible)
+            .map((item) => {
+              const Icon = item.icon;
+              const active = nav === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setNav(item.key)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${
+                    active
+                      ? 'bg-orange-600 text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+        </nav>
+
+        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex gap-1">
+              {(['vi', 'en'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLang(code)}
+                  className={`px-2 py-0.5 text-[11px] font-semibold rounded border cursor-pointer ${
+                    lang === code
+                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 border-transparent'
+                      : 'border-slate-300 dark:border-slate-700 text-slate-500'
+                  }`}
+                >
+                  {code.toUpperCase()}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setDark((d) => !d)}
+              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+              aria-label="Toggle dark mode"
+            >
+              {dark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="min-w-0">
+              <div className="font-semibold truncate">{user.displayName}</div>
+              <div className="text-slate-500 font-mono truncate">@{user.username}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              title={tr(lang, 'Đăng xuất', 'Sign Out')}
+              className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 hover:text-red-600 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <main className="flex-1 p-5 sm:p-8 overflow-y-auto">
+        {nav === 'dashboard' && <DashboardPage lang={lang} />}
+        {nav === 'users' && <UsersPage lang={lang} currentUser={user} />}
+        {nav === 'security' && (
+          <SecurityPage lang={lang} user={user} onUserChanged={refreshAuth} />
+        )}
+        {nav === 'settings' && <SettingsPage lang={lang} user={user} />}
+        {nav === 'audit' && <AuditLogPage lang={lang} />}
+      </main>
+    </div>
+  );
+}

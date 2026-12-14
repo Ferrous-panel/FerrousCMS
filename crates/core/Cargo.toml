@@ -1,0 +1,35 @@
+[package]
+name = "ferrous-cms-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+argon2 = { workspace = true }
+base32 = { workspace = true }
+chacha20poly1305 = { workspace = true }
+chrono = { workspace = true }
+ferrous-cms-mod-company = { workspace = true }
+ferrous-cms-mod-news = { workspace = true }
+ferrous-cms-mod-portfolio = { workspace = true }
+ferrous-cms-mod-shop = { workspace = true }
+hex = { workspace = true }
+hmac = { workspace = true }
+qrcode = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+subtle = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+zeroize = { workspace = true }

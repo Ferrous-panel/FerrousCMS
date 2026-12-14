@@ -1,0 +1,99 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/api",
+    "crates/web",
+    "crates/theme",
+    "crates/plugin-host",
+    "crates/plugin-sdk",
+    "crates/cli",
+    "crates/modules/news",
+    "crates/modules/shop",
+    "crates/modules/company",
+    "crates/modules/portfolio",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+await_holding_lock = "deny"
+dbg_macro = "deny"
+indexing_slicing = "deny"
+
+[workspace.dependencies]
+# Core async & web
+tokio = { version = "1.45", features = ["full"] }
+axum = { version = "0.8", features = ["macros", "multipart"] }
+axum-extra = { version = "0.10", features = ["cookie"] }
+tower = { version = "0.5", features = ["util", "limit", "timeout"] }
+tower-http = { version = "0.6", features = ["trace", "limit", "compression-gzip", "compression-br", "set-header"] }
+http = "1.2"
+time = "0.3"
+
+# Database (PostgreSQL + SQLite)
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "sqlite", "migrate", "chrono", "json", "macros"] }
+
+# Serialization & config
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+
+# SSR & Static embed
+minijinja = { version = "2.9", features = ["fuel", "builtins", "urlencode", "json"] }
+rust-embed = { version = "8.7", features = ["interpolate-folder-path"] }
+mime_guess = "2.0"
+
+# Security, crypto & auth
+argon2 = "0.5"
+rand = "0.8"
+sha2 = "0.10"
+sha1 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+base32 = "0.5"
+chacha20poly1305 = "0.10"
+subtle = "2.6"
+zeroize = { version = "1.8", features = ["derive"] }
+ammonia = "4.0"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+
+# Errors, time, IDs, logging, CLI
+thiserror = "2.0"
+anyhow = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.16", features = ["v7", "serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+# Internal workspace crates
+ferrous-cms-core = { path = "crates/core" }
+ferrous-cms-api = { path = "crates/api" }
+ferrous-cms-web = { path = "crates/web" }
+ferrous-cms-theme = { path = "crates/theme" }
+ferrous-cms-plugin-sdk = { path = "crates/plugin-sdk" }
+ferrous-cms-mod-news = { path = "crates/modules/news" }
+ferrous-cms-mod-shop = { path = "crates/modules/shop" }
+ferrous-cms-mod-company = { path = "crates/modules/company" }
+ferrous-cms-mod-portfolio = { path = "crates/modules/portfolio" }
+
+[profile.release]
+overflow-checks = true
+lto = "thin"
+codegen-units = 1
+strip = true
