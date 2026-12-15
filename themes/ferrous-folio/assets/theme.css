@@ -20,6 +20,8 @@ html[data-font="gallery-serif"] { --fc-font-heading: "Iowan Old Style", Georgia,
     --fc-border: #27272A;
     --fc-ink: #FAFAFA;
     --fc-muted: #A1A1AA;
+    --fc-accent: #FB923C;
+    --fc-accent-ink: #09090B;
   }
 }
 :root[data-theme="dark"] {
@@ -28,6 +30,8 @@ html[data-font="gallery-serif"] { --fc-font-heading: "Iowan Old Style", Georgia,
   --fc-border: #27272A;
   --fc-ink: #FAFAFA;
   --fc-muted: #A1A1AA;
+  --fc-accent: #FB923C;
+  --fc-accent-ink: #09090B;
 }
 * { box-sizing: border-box; }
 body.fl-body { margin: 0; background: var(--fc-bg); color: var(--fc-ink); font-family: var(--fc-font-body); line-height: 1.6; min-height: 100vh; display: flex; flex-direction: column; }

@@ -603,16 +603,58 @@ fn serve_admin_asset(path: &str) -> Response {
     resp
 }
 
+const FAVICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#0F172A"/><path d="M18 16h28v8H27v9h15v8H27v13h-9V16z" fill="#EA580C"/><circle cx="44" cy="46" r="5" fill="#F8FAFC"/></svg>"##;
+
+async fn get_robots_txt(State(ctx): State<AppContext>) -> Response {
+    let public_url = ctx
+        .db
+        .get_site_settings(&ctx.config.public_url)
+        .await
+        .map(|s| s.public_url)
+        .unwrap_or_else(|_| ctx.config.public_url.clone());
+    let base = public_url.trim_end_matches('/');
+    let body = format!(
+        "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /preview/\nDisallow: /theme-preview/\nSitemap: {base}/sitemap.xml\n"
+    );
+    let mut resp = Response::new(axum::body::Body::from(body));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=3600"),
+    );
+    resp
+}
+
+async fn get_favicon_svg() -> Response {
+    let mut resp = Response::new(axum::body::Body::from(FAVICON_SVG));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("image/svg+xml; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=86400"),
+    );
+    resp
+}
+
 async fn handle_plugin_extension_route(
     State(ctx): State<AppContext>,
     Path((slug, subpath)): Path<(String, String)>,
     Query(query): Query<BTreeMap<String, String>>,
     method: axum::http::Method,
+    uri: axum::http::Uri,
     headers: axum::http::HeaderMap,
     body_bytes: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
     if method != axum::http::Method::GET
-        && !ferrous_cms_api::middleware::verify_same_origin(&headers, None)
+        && !ferrous_cms_api::middleware::verify_same_origin(
+            &headers,
+            uri.authority().map(|a| a.as_str()),
+        )
     {
         return Err(ApiError::from(CoreError::Forbidden(
             "cross-origin plugin extension POST rejected".to_string(),
@@ -676,8 +718,18 @@ async fn handle_plugin_extension_route(
 /// Sandboxed WebAssembly plugin routes, Embedded Admin UI, REST API v1, health probes,
 /// compression, and security headers.
 pub fn build_app_router(ctx: AppContext) -> Router {
+    let plugin_ext_router = Router::new()
+        .route(
+            "/ext/{slug}/{*subpath}",
+            get(handle_plugin_extension_route).post(handle_plugin_extension_route),
+        )
+        .layer(axum::extract::DefaultBodyLimit::max(256 * 1024));
+
     Router::new()
         .route("/", get(get_public_home))
+        .route("/robots.txt", get(get_robots_txt))
+        .route("/favicon.svg", get(get_favicon_svg))
+        .route("/favicon.ico", get(get_favicon_svg))
         .route("/p/{type_slug}/{slug}", get(get_public_entry))
         .route("/preview/{token}", get(get_preview_entry))
         // Phase 4 toggleable site module public routes
@@ -696,11 +748,8 @@ pub fn build_app_router(ctx: AppContext) -> Router {
             "/static/modules.js",
             get(modules_ssr::get_public_modules_js),
         )
-        // Phase 5 sandboxed WASM plugin extension routes
-        .route(
-            "/ext/{slug}/{*subpath}",
-            get(handle_plugin_extension_route).post(handle_plugin_extension_route),
-        )
+        // Phase 5 sandboxed WASM plugin extension routes (strict 256 KiB payload cap)
+        .merge(plugin_ext_router)
         .route(
             "/themes/{slug}/assets/{*path}",
             get(serve_theme_asset_handler),

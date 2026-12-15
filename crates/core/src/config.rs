@@ -45,7 +45,49 @@ impl fmt::Debug for SecretKey {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+const MAX_CONFIG_FILE_BYTES: u64 = 128 * 1024;
+const MAX_SECRET_KEY_BYTES: u64 = 1024;
+
+/// Redacts embedded credentials from a database URL (e.g. `postgres://user:pass@host/db` ->
+/// `postgres://user:[REDACTED]@host/db`) so secrets never leak into logs or `Debug` output.
+pub fn redact_database_url(raw: &str) -> String {
+    if let Ok(mut parsed) = url::Url::parse(raw) {
+        if parsed.password().is_some() {
+            let _ = parsed.set_password(Some("REDACTED"));
+        }
+        return parsed.to_string();
+    }
+    if let Some((scheme_and_creds, rest)) = raw.split_once('@') {
+        if let Some((prefix, _secret)) = scheme_and_creds.rsplit_once(':') {
+            return format!("{prefix}:[REDACTED]@{rest}");
+        }
+    }
+    raw.to_string()
+}
+
+fn read_text_bounded(path: &Path, max_bytes: u64) -> Result<String, CoreError> {
+    use std::io::Read as _;
+    let meta = std::fs::metadata(path)?;
+    if meta.len() > max_bytes {
+        return Err(CoreError::Config(format!(
+            "file '{}' exceeds maximum allowed size ({max_bytes} bytes)",
+            path.display()
+        )));
+    }
+    let file = std::fs::File::open(path)?;
+    let mut buf = String::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_string(&mut buf)?;
+    if (buf.len() as u64) > max_bytes {
+        return Err(CoreError::Config(format!(
+            "file '{}' exceeds maximum allowed size ({max_bytes} bytes)",
+            path.display()
+        )));
+    }
+    Ok(buf)
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct FileConfig {
     pub bind_addr: String,
@@ -55,6 +97,20 @@ pub struct FileConfig {
     pub secure_cookie: bool,
     pub trusted_proxies: Vec<String>,
     pub max_db_connections: u32,
+}
+
+impl fmt::Debug for FileConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileConfig")
+            .field("bind_addr", &self.bind_addr)
+            .field("database_url", &redact_database_url(&self.database_url))
+            .field("data_dir", &self.data_dir)
+            .field("public_url", &self.public_url)
+            .field("secure_cookie", &self.secure_cookie)
+            .field("trusted_proxies", &self.trusted_proxies)
+            .field("max_db_connections", &self.max_db_connections)
+            .finish()
+    }
 }
 
 impl Default for FileConfig {
@@ -71,7 +127,7 @@ impl Default for FileConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     pub bind_addr: SocketAddr,
     pub database_url: String,
@@ -84,11 +140,27 @@ pub struct Config {
     pub session_ttl_hours: i64,
 }
 
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Config")
+            .field("bind_addr", &self.bind_addr)
+            .field("database_url", &redact_database_url(&self.database_url))
+            .field("data_dir", &self.data_dir)
+            .field("public_url", &self.public_url)
+            .field("secure_cookie", &self.secure_cookie)
+            .field("trusted_proxies", &self.trusted_proxies)
+            .field("max_db_connections", &self.max_db_connections)
+            .field("secret_key", &self.secret_key)
+            .field("session_ttl_hours", &self.session_ttl_hours)
+            .finish()
+    }
+}
+
 impl Config {
     pub fn load(config_file: Option<&Path>) -> Result<Self, CoreError> {
         let mut fc = if let Some(path) = config_file {
             if path.is_file() {
-                let raw = std::fs::read_to_string(path).map_err(|e| {
+                let raw = read_text_bounded(path, MAX_CONFIG_FILE_BYTES).map_err(|e| {
                     CoreError::Config(format!("failed to read config '{}': {e}", path.display()))
                 })?;
                 toml::from_str::<FileConfig>(&raw)
@@ -195,7 +267,7 @@ fn load_or_create_secret_key(data_dir: &Path) -> Result<SecretKey, CoreError> {
     }
     let key_path = data_dir.join("secret.key");
     if key_path.is_file() {
-        let raw = std::fs::read_to_string(&key_path)?;
+        let raw = read_text_bounded(&key_path, MAX_SECRET_KEY_BYTES)?;
         return SecretKey::from_hex(&raw);
     }
 

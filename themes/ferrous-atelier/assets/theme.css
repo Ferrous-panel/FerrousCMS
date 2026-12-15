@@ -19,6 +19,8 @@ html[data-font="clean-grotesque"] { --fc-font-heading: system-ui, -apple-system,
     --fc-border: #2E2B27;
     --fc-ink: #F5F5F4;
     --fc-muted: #A8A29E;
+    --fc-accent: #34D399;
+    --fc-accent-ink: #052E16;
   }
 }
 :root[data-theme="dark"] {
@@ -27,6 +29,8 @@ html[data-font="clean-grotesque"] { --fc-font-heading: system-ui, -apple-system,
   --fc-border: #2E2B27;
   --fc-ink: #F5F5F4;
   --fc-muted: #A8A29E;
+  --fc-accent: #34D399;
+  --fc-accent-ink: #052E16;
 }
 * { box-sizing: border-box; }
 body.fa-body { margin: 0; background: var(--fc-bg); color: var(--fc-ink); font-family: var(--fc-font-body); line-height: 1.65; min-height: 100vh; display: flex; flex-direction: column; }

@@ -21,6 +21,8 @@ html[data-font="classic-mono"] { --fc-font-heading: ui-monospace, SFMono-Regular
     --fc-border: #263042;
     --fc-ink: #F3F4F6;
     --fc-muted: #9CA3AF;
+    --fc-accent: #F87171;
+    --fc-accent-ink: #140404;
   }
 }
 :root[data-theme="dark"] {
@@ -29,6 +31,8 @@ html[data-font="classic-mono"] { --fc-font-heading: ui-monospace, SFMono-Regular
   --fc-border: #263042;
   --fc-ink: #F3F4F6;
   --fc-muted: #9CA3AF;
+  --fc-accent: #F87171;
+  --fc-accent-ink: #140404;
 }
 * { box-sizing: border-box; }
 body.fp-body {

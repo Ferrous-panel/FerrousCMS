@@ -68,12 +68,22 @@ pub struct Verify2faResponse {
     pub remaining_recovery_codes: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Setup2faResponse {
     pub secret: String,
     pub otpauth_uri: String,
     pub qr_svg: String,
+}
+
+impl std::fmt::Debug for Setup2faResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Setup2faResponse")
+            .field("secret", &"[REDACTED]")
+            .field("otpauth_uri", &"[REDACTED]")
+            .field("qr_svg_len", &self.qr_svg.len())
+            .finish()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -82,11 +92,20 @@ pub struct Enable2faRequest {
     pub code: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Enable2faResponse {
     pub enabled: bool,
     pub recovery_codes: Vec<String>,
+}
+
+impl std::fmt::Debug for Enable2faResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Enable2faResponse")
+            .field("enabled", &self.enabled)
+            .field("recovery_codes_count", &self.recovery_codes.len())
+            .finish()
+    }
 }
 
 #[derive(Deserialize)]
