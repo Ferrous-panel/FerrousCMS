@@ -16,6 +16,10 @@ pub const VALID_BLOCK_KINDS: &[&str] = &[
     "callout",
     "hero",
     "cta",
+    "services",
+    "pricing",
+    "faq",
+    "contact_form",
     "html",
 ];
 
@@ -27,6 +31,8 @@ pub const VALID_WEBHOOK_EVENTS: &[&str] = &[
     "media.uploaded",
     "content_type.created",
     "menu.updated",
+    "order.created",
+    "lead.created",
     "webhook.test",
 ];
 

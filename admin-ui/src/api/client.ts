@@ -163,6 +163,10 @@ export type BlockKind =
   | 'callout'
   | 'hero'
   | 'cta'
+  | 'services'
+  | 'pricing'
+  | 'faq'
+  | 'contact_form'
   | 'html';
 
 export interface ContentBlock {
@@ -385,6 +389,143 @@ export interface CustomizerResponse {
   theme: Omit<ThemeWithState, 'isActive' | 'values'>;
   isActive: boolean;
   values: Record<string, string>;
+}
+
+// ============================================================================
+// Phase 4: Toggleable Modules (Shop, Company Leads, Portfolio)
+// ============================================================================
+
+export interface ShopConfig {
+  currency: string;
+  defaultShippingFee: number;
+  freeShippingThreshold: number;
+  codEnabled: boolean;
+  vietqrEnabled: boolean;
+  bankBin: string;
+  bankAccount: string;
+  bankAccountName: string;
+  bankName: string;
+}
+
+export interface ProductVariantRecord {
+  id: string;
+  productId: string;
+  sku: string;
+  title: string;
+  attributes: Record<string, string>;
+  priceAmount: number;
+  compareAtAmount: number | null;
+  stockQty: number;
+  isActive: boolean;
+}
+
+export interface ProductRecord {
+  id: string;
+  slug: string;
+  locale: string;
+  title: string;
+  summary: string;
+  blocks: ContentBlock[];
+  status: string;
+  featuredImageUrl: string;
+  galleryUrls: string[];
+  isFeatured: boolean;
+  variants: ProductVariantRecord[];
+  minPrice: number;
+  totalStock: number;
+}
+
+export interface CouponRecord {
+  id: string;
+  code: string;
+  discountType: 'fixed' | 'percent';
+  discountValue: number;
+  minOrderAmount: number;
+  maxDiscountAmount: number | null;
+  usageLimit: number | null;
+  usedCount: number;
+  expiresAt: string | null;
+  isActive: boolean;
+}
+
+export interface OrderItemRecord {
+  id: string;
+  productTitle: string;
+  variantTitle: string;
+  sku: string;
+  unitPrice: number;
+  quantity: number;
+  lineTotal: number;
+}
+
+export interface OrderRecord {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  shippingAddress: string;
+  note: string;
+  paymentMethod: string;
+  paymentStatus: string;
+  orderStatus: string;
+  currency: string;
+  subtotalAmount: number;
+  discountAmount: number;
+  shippingAmount: number;
+  totalAmount: number;
+  couponCode: string | null;
+  vietqrPayload: string;
+  vietqrReference: string;
+  vietqrSvg?: string;
+  items: OrderItemRecord[];
+  createdAt: string;
+}
+
+export interface ContactLeadRecord {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  company: string;
+  subject: string;
+  message: string;
+  sourcePage: string;
+  status: string;
+  ipAddr: string;
+  createdAt: string;
+}
+
+export interface PortfolioGalleryItem {
+  url: string;
+  webpUrl: string;
+  avifUrl: string;
+  caption: string;
+}
+
+export interface PortfolioMetric {
+  label: string;
+  value: string;
+}
+
+export interface PortfolioProjectRecord {
+  id: string;
+  slug: string;
+  locale: string;
+  title: string;
+  clientName: string;
+  projectYear: string;
+  roleSummary: string;
+  summary: string;
+  coverImageUrl: string;
+  gallery: PortfolioGalleryItem[];
+  tags: string[];
+  metrics: PortfolioMetric[];
+  blocks: ContentBlock[];
+  liveUrl: string;
+  status: string;
+  isFeatured: boolean;
+  sortOrder: number;
 }
 
 export class ApiError extends Error {

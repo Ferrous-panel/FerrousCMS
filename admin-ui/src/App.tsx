@@ -2,17 +2,20 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Archive,
+  Briefcase,
   FileSearch,
   FileText,
   Image as ImageIcon,
   Layers,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu as MenuIcon,
   Moon,
   Palette,
   Settings,
   ShieldCheck,
+  ShoppingBag,
   Sun,
   Users,
   Webhook,
@@ -25,6 +28,7 @@ import {
   PublicUser,
   setCsrfToken,
   SetupStatusResponse,
+  SystemOverview,
 } from './api/client';
 import { tr, UiLang } from './i18n';
 import { AuditLogPage } from './pages/AuditLogPage';
@@ -32,12 +36,15 @@ import { BackupsPage } from './pages/BackupsPage';
 import { ContentTypesPage } from './pages/ContentTypesPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { EntriesPage } from './pages/EntriesPage';
+import { LeadsPage } from './pages/LeadsPage';
 import { LoginPage } from './pages/LoginPage';
 import { MediaPage } from './pages/MediaPage';
 import { MenusPage } from './pages/MenusPage';
+import { PortfolioPage } from './pages/PortfolioPage';
 import { SecurityPage } from './pages/SecurityPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SetupWizardPage } from './pages/SetupWizardPage';
+import { ShopPage } from './pages/ShopPage';
 import { ThemesPage } from './pages/ThemesPage';
 import { UsersPage } from './pages/UsersPage';
 import { WebhooksPage } from './pages/WebhooksPage';
@@ -46,6 +53,9 @@ type NavKey =
   | 'dashboard'
   | 'entries'
   | 'content_types'
+  | 'shop'
+  | 'leads'
+  | 'portfolio'
   | 'media'
   | 'menus'
   | 'themes'
@@ -61,6 +71,7 @@ export function App() {
   const [setupStatus, setSetupStatus] = useState<SetupStatusResponse | null>(null);
   const [user, setUser] = useState<PublicUser | null>(null);
   const [requires2fa, setRequires2fa] = useState(false);
+  const [activeModules, setActiveModules] = useState<string[]>(['news']);
   const [nav, setNav] = useState<NavKey>('dashboard');
   const [lang, setLang] = useState<UiLang>('vi');
   const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -68,6 +79,15 @@ export function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
   }, [dark]);
+
+  const refreshActiveModules = useCallback(async () => {
+    try {
+      const ov = await apiRequest<SystemOverview>('GET', '/api/v1/system/overview');
+      setActiveModules(ov.settings.activeModules);
+    } catch {
+      // keep existing module list if user lacks dashboard.read
+    }
+  }, []);
 
   const refreshAuth = useCallback(async () => {
     try {
@@ -78,12 +98,15 @@ export function App() {
       if (me.user?.locale === 'en' || me.user?.locale === 'vi') {
         setLang(me.user.locale);
       }
+      if (me.authenticated && me.user) {
+        await refreshActiveModules();
+      }
     } catch {
       clearCsrfToken();
       setRequires2fa(false);
       setUser(null);
     }
-  }, []);
+  }, [refreshActiveModules]);
 
   useEffect(() => {
     let active = true;
@@ -139,6 +162,7 @@ export function App() {
             installed: true,
             defaultLocale: settings.defaultLocale,
           });
+          setActiveModules(settings.activeModules);
           setUser(createdUser);
           setRequires2fa(false);
           setNav('dashboard');
@@ -157,10 +181,13 @@ export function App() {
           setUser(u);
           setRequires2fa(false);
           setNav('dashboard');
+          void refreshActiveModules();
         }}
       />
     );
   }
+
+  const hasMod = (id: string) => activeModules.includes(id);
 
   const navItems: { key: NavKey; label: string; icon: typeof LayoutDashboard; visible: boolean }[] = [
     {
@@ -183,6 +210,32 @@ export function App() {
         hasPermission(user, 'content_types.read') ||
         hasPermission(user, 'content_types.manage') ||
         hasPermission(user, 'content.read'),
+    },
+    {
+      key: 'shop',
+      label: tr(lang, 'Cửa hàng (Shop)', 'Shop & Orders'),
+      icon: ShoppingBag,
+      visible:
+        hasMod('shop') &&
+        (hasPermission(user, 'shop.products.manage') ||
+          hasPermission(user, 'shop.orders.manage') ||
+          hasPermission(user, 'content.read')),
+    },
+    {
+      key: 'leads',
+      label: tr(lang, 'Hộp thư Liên hệ', 'Contact Leads'),
+      icon: Mail,
+      visible:
+        hasMod('company') &&
+        (hasPermission(user, 'content.read') ||
+          hasPermission(user, 'settings.read') ||
+          hasPermission(user, 'users.manage')),
+    },
+    {
+      key: 'portfolio',
+      label: tr(lang, 'Dự án Portfolio', 'Portfolio Projects'),
+      icon: Briefcase,
+      visible: hasMod('portfolio') && hasPermission(user, 'content.read'),
     },
     {
       key: 'media',
@@ -341,6 +394,9 @@ export function App() {
         {nav === 'dashboard' && <DashboardPage lang={lang} />}
         {nav === 'entries' && <EntriesPage lang={lang} user={user} />}
         {nav === 'content_types' && <ContentTypesPage lang={lang} user={user} />}
+        {nav === 'shop' && <ShopPage lang={lang} />}
+        {nav === 'leads' && <LeadsPage lang={lang} />}
+        {nav === 'portfolio' && <PortfolioPage lang={lang} />}
         {nav === 'media' && <MediaPage lang={lang} user={user} />}
         {nav === 'menus' && <MenusPage lang={lang} user={user} />}
         {nav === 'themes' && <ThemesPage lang={lang} user={user} />}
@@ -350,7 +406,13 @@ export function App() {
         {nav === 'security' && (
           <SecurityPage lang={lang} user={user} onUserChanged={refreshAuth} />
         )}
-        {nav === 'settings' && <SettingsPage lang={lang} user={user} />}
+        {nav === 'settings' && (
+          <SettingsPage
+            lang={lang}
+            user={user}
+            onSettingsSaved={(saved) => setActiveModules(saved.activeModules)}
+          />
+        )}
         {nav === 'audit' && <AuditLogPage lang={lang} />}
       </main>
     </div>

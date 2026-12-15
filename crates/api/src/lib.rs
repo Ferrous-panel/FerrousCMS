@@ -138,6 +138,75 @@ pub fn api_v1_router() -> Router<AppContext> {
             "/themes/{slug}/reset",
             post(routes::themes::reset_theme_customizer),
         )
+        // Module: Shop (Public storefront cart/checkout + Admin products/coupons/orders)
+        .route(
+            "/public/shop/products",
+            get(routes::shop::public_list_products),
+        )
+        .route("/public/shop/cart", get(routes::shop::public_get_cart))
+        .route(
+            "/public/shop/cart/items",
+            post(routes::shop::public_upsert_cart_item),
+        )
+        .route(
+            "/public/shop/cart/items/{variant_id}",
+            delete(routes::shop::public_remove_cart_item),
+        )
+        .route(
+            "/public/shop/cart/coupon",
+            post(routes::shop::public_apply_coupon),
+        )
+        .route("/public/shop/checkout", post(routes::shop::public_checkout))
+        .route(
+            "/shop/config",
+            get(routes::shop::admin_get_shop_config).put(routes::shop::admin_put_shop_config),
+        )
+        .route(
+            "/shop/products",
+            get(routes::shop::admin_list_products).post(routes::shop::admin_create_product),
+        )
+        .route(
+            "/shop/products/{id}",
+            put(routes::shop::admin_update_product).delete(routes::shop::admin_delete_product),
+        )
+        .route(
+            "/shop/coupons",
+            get(routes::shop::admin_list_coupons).post(routes::shop::admin_create_coupon),
+        )
+        .route(
+            "/shop/coupons/{id}",
+            delete(routes::shop::admin_delete_coupon),
+        )
+        .route("/shop/orders", get(routes::shop::admin_list_orders))
+        .route(
+            "/shop/orders/{id}/status",
+            put(routes::shop::admin_update_order_status),
+        )
+        // Module: Company (Public contact form + Admin leads inbox)
+        .route(
+            "/public/contact",
+            post(routes::company::public_submit_contact),
+        )
+        .route("/company/leads", get(routes::company::admin_list_leads))
+        .route(
+            "/company/leads/{id}/status",
+            put(routes::company::admin_update_lead_status),
+        )
+        .route(
+            "/company/leads/{id}",
+            delete(routes::company::admin_delete_lead),
+        )
+        // Module: Portfolio (Projects, Gallery & Case Studies)
+        .route(
+            "/portfolio/projects",
+            get(routes::portfolio::admin_list_projects)
+                .post(routes::portfolio::admin_create_project),
+        )
+        .route(
+            "/portfolio/projects/{id}",
+            put(routes::portfolio::admin_update_project)
+                .delete(routes::portfolio::admin_delete_project),
+        )
         // Webhooks (SSRF-guarded, HMAC-SHA256)
         .route(
             "/webhooks",

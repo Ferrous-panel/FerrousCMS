@@ -1,0 +1,439 @@
+use crate::auth::AuthenticatedSession;
+use crate::error::ApiError;
+use crate::middleware::{verify_same_origin, ClientIp};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::Json;
+use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
+use ferrous_cms_core::error::CoreError;
+use ferrous_cms_core::ferrous_cms_mod_shop::ShopConfig;
+use ferrous_cms_core::modules_repo::{
+    CartSummary, CheckoutInput, CouponRecord, CreateCouponInput, OrderRecord, ProductRecord,
+    SaveProductInput,
+};
+use ferrous_cms_core::security::{generate_token_hex, sha256_hex};
+use ferrous_cms_core::webhooks::dispatch_webhook_event;
+use ferrous_cms_core::AppContext;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+const CART_COOKIE_NAME: &str = "fcms_cart";
+
+async fn ensure_shop_module_active(ctx: &AppContext) -> Result<(), ApiError> {
+    let settings = ctx.db.get_site_settings(&ctx.config.public_url).await?;
+    if settings.active_modules.iter().any(|m| m == "shop") {
+        Ok(())
+    } else {
+        Err(ApiError::from(CoreError::NotFound(
+            "shop module is disabled".to_string(),
+        )))
+    }
+}
+
+fn resolve_or_create_cart_token(
+    jar: CookieJar,
+    secure: bool,
+) -> Result<(CookieJar, String), ApiError> {
+    let existing_hash = jar
+        .get(CART_COOKIE_NAME)
+        .map(|c| c.value().trim())
+        .filter(|val| val.len() >= 32)
+        .map(|val| sha256_hex(val.as_bytes()));
+    if let Some(hash) = existing_hash {
+        return Ok((jar, hash));
+    }
+    let raw = generate_token_hex(24)?;
+    let hash = sha256_hex(raw.as_bytes());
+    let mut b = Cookie::build((CART_COOKIE_NAME, raw))
+        .path("/")
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .max_age(time::Duration::days(14));
+    if secure {
+        b = b.secure(true);
+    }
+    Ok((jar.add(b.build()), hash))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductsQuery {
+    pub status: Option<String>,
+    pub locale: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpsertCartItemRequest {
+    pub variant_id: String,
+    pub quantity: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyCouponRequest {
+    pub code: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateOrderStatusRequest {
+    pub order_status: String,
+    pub payment_status: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShopOkResponse {
+    pub ok: bool,
+}
+
+// ============================================================================
+// Public Storefront API (/api/v1/public/shop/*)
+// ============================================================================
+
+pub async fn public_list_products(
+    State(ctx): State<AppContext>,
+    Query(q): Query<ProductsQuery>,
+) -> Result<Json<Vec<ProductRecord>>, ApiError> {
+    ensure_shop_module_active(&ctx).await?;
+    let items = ctx
+        .db
+        .list_products(Some("active"), q.locale.as_deref())
+        .await?;
+    Ok(Json(items))
+}
+
+pub async fn public_get_cart(
+    State(ctx): State<AppContext>,
+    jar: CookieJar,
+) -> Result<(CookieJar, Json<CartSummary>), ApiError> {
+    ensure_shop_module_active(&ctx).await?;
+    let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
+    let summary = ctx.db.get_hydrated_cart(&hash).await?;
+    Ok((jar, Json(summary)))
+}
+
+pub async fn public_upsert_cart_item(
+    State(ctx): State<AppContext>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    Json(req): Json<UpsertCartItemRequest>,
+) -> Result<(CookieJar, Json<CartSummary>), ApiError> {
+    ensure_shop_module_active(&ctx).await?;
+    if !verify_same_origin(&headers, None) {
+        return Err(ApiError::from(CoreError::Forbidden(
+            "cross-origin cart mutation rejected".to_string(),
+        )));
+    }
+    let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
+    let summary = ctx
+        .db
+        .upsert_cart_item(&hash, &req.variant_id, req.quantity)
+        .await?;
+    Ok((jar, Json(summary)))
+}
+
+pub async fn public_remove_cart_item(
+    State(ctx): State<AppContext>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    Path(variant_id): Path<String>,
+) -> Result<(CookieJar, Json<CartSummary>), ApiError> {
+    ensure_shop_module_active(&ctx).await?;
+    if !verify_same_origin(&headers, None) {
+        return Err(ApiError::from(CoreError::Forbidden(
+            "cross-origin cart mutation rejected".to_string(),
+        )));
+    }
+    let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
+    let summary = ctx.db.upsert_cart_item(&hash, &variant_id, 0).await?;
+    Ok((jar, Json(summary)))
+}
+
+pub async fn public_apply_coupon(
+    State(ctx): State<AppContext>,
+    headers: HeaderMap,
+    jar: CookieJar,
+    Json(req): Json<ApplyCouponRequest>,
+) -> Result<(CookieJar, Json<CartSummary>), ApiError> {
+    ensure_shop_module_active(&ctx).await?;
+    if !verify_same_origin(&headers, None) {
+        return Err(ApiError::from(CoreError::Forbidden(
+            "cross-origin cart mutation rejected".to_string(),
+        )));
+    }
+    let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
+    let summary = ctx.db.set_cart_coupon(&hash, req.code.as_deref()).await?;
+    Ok((jar, Json(summary)))
+}
+
+pub async fn public_checkout(
+    State(ctx): State<AppContext>,
+    headers: HeaderMap,
+    ClientIp(ip): ClientIp,
+    jar: CookieJar,
+    Json(req): Json<CheckoutInput>,
+) -> Result<(StatusCode, CookieJar, Json<OrderRecord>), ApiError> {
+    ensure_shop_module_active(&ctx).await?;
+    if !verify_same_origin(&headers, None) {
+        return Err(ApiError::from(CoreError::Forbidden(
+            "cross-origin checkout rejected".to_string(),
+        )));
+    }
+    let rate_key = format!("checkout:{ip}");
+    ctx.public_rate_limiter.check(&rate_key)?;
+    ctx.public_rate_limiter.record(&rate_key);
+
+    let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
+    let order = ctx.db.checkout_cart(&hash, req).await?;
+
+    ctx.db
+        .append_audit_log(
+            None,
+            "customer",
+            &ip,
+            "order.created",
+            "order",
+            &order.id,
+            json!({
+                "orderNumber": order.order_number,
+                "paymentMethod": order.payment_method,
+                "totalAmount": order.total_amount,
+                "currency": order.currency
+            }),
+        )
+        .await?;
+
+    dispatch_webhook_event(
+        ctx.clone(),
+        "order.created",
+        json!({
+            "id": order.id,
+            "orderNumber": order.order_number,
+            "paymentMethod": order.payment_method,
+            "totalAmount": order.total_amount,
+            "currency": order.currency
+        }),
+    );
+
+    Ok((StatusCode::CREATED, jar, Json(order)))
+}
+
+// ============================================================================
+// Admin Shop API (/api/v1/shop/*)
+// ============================================================================
+
+pub async fn admin_get_shop_config(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+) -> Result<Json<ShopConfig>, ApiError> {
+    auth.require_any_permission(&[
+        "shop.products.manage",
+        "shop.orders.manage",
+        "settings.read",
+    ])?;
+    Ok(Json(ctx.db.get_shop_config().await?))
+}
+
+pub async fn admin_put_shop_config(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<ShopConfig>,
+) -> Result<Json<ShopConfig>, ApiError> {
+    auth.require_any_permission(&["shop.products.manage", "settings.write"])?;
+    let saved = ctx.db.save_shop_config(req, Some(&auth.user.id)).await?;
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "shop.config_updated",
+            "shop",
+            "config",
+            json!({ "currency": saved.currency, "cod": saved.cod_enabled, "vietqr": saved.vietqr_enabled }),
+        )
+        .await?;
+    Ok(Json(saved))
+}
+
+pub async fn admin_list_products(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    Query(q): Query<ProductsQuery>,
+) -> Result<Json<Vec<ProductRecord>>, ApiError> {
+    auth.require_any_permission(&["shop.products.manage", "shop.orders.manage", "content.read"])?;
+    let items = ctx
+        .db
+        .list_products(q.status.as_deref(), q.locale.as_deref())
+        .await?;
+    Ok(Json(items))
+}
+
+pub async fn admin_create_product(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<SaveProductInput>,
+) -> Result<(StatusCode, Json<ProductRecord>), ApiError> {
+    auth.require_permission("shop.products.manage")?;
+    let saved = ctx.db.save_product(None, req).await?;
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "product.created",
+            "product",
+            &saved.id,
+            json!({ "slug": saved.slug, "variants": saved.variants.len() }),
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(saved)))
+}
+
+pub async fn admin_update_product(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path(id): Path<String>,
+    Json(req): Json<SaveProductInput>,
+) -> Result<Json<ProductRecord>, ApiError> {
+    auth.require_permission("shop.products.manage")?;
+    let saved = ctx.db.save_product(Some(&id), req).await?;
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "product.updated",
+            "product",
+            &saved.id,
+            json!({ "slug": saved.slug, "variants": saved.variants.len() }),
+        )
+        .await?;
+    Ok(Json(saved))
+}
+
+pub async fn admin_delete_product(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path(id): Path<String>,
+) -> Result<Json<ShopOkResponse>, ApiError> {
+    auth.require_permission("shop.products.manage")?;
+    let deleted = ctx.db.delete_product(&id).await?;
+    if !deleted {
+        return Err(ApiError::from(CoreError::NotFound(
+            "product not found".to_string(),
+        )));
+    }
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "product.deleted",
+            "product",
+            &id,
+            json!({}),
+        )
+        .await?;
+    Ok(Json(ShopOkResponse { ok: true }))
+}
+
+pub async fn admin_list_coupons(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+) -> Result<Json<Vec<CouponRecord>>, ApiError> {
+    auth.require_any_permission(&["shop.products.manage", "shop.orders.manage"])?;
+    Ok(Json(ctx.db.list_coupons().await?))
+}
+
+pub async fn admin_create_coupon(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<CreateCouponInput>,
+) -> Result<(StatusCode, Json<CouponRecord>), ApiError> {
+    auth.require_permission("shop.products.manage")?;
+    let created = ctx.db.create_coupon(req).await?;
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "coupon.created",
+            "coupon",
+            &created.id,
+            json!({ "code": created.code, "value": created.discount_value }),
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+pub async fn admin_delete_coupon(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path(id): Path<String>,
+) -> Result<Json<ShopOkResponse>, ApiError> {
+    auth.require_permission("shop.products.manage")?;
+    let deleted = ctx.db.delete_coupon(&id).await?;
+    if !deleted {
+        return Err(ApiError::from(CoreError::NotFound(
+            "coupon not found".to_string(),
+        )));
+    }
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "coupon.deleted",
+            "coupon",
+            &id,
+            json!({}),
+        )
+        .await?;
+    Ok(Json(ShopOkResponse { ok: true }))
+}
+
+pub async fn admin_list_orders(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+) -> Result<Json<Vec<OrderRecord>>, ApiError> {
+    auth.require_any_permission(&["shop.orders.manage", "shop.products.manage"])?;
+    Ok(Json(ctx.db.list_orders(100).await?))
+}
+
+pub async fn admin_update_order_status(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path(id): Path<String>,
+    Json(req): Json<UpdateOrderStatusRequest>,
+) -> Result<Json<OrderRecord>, ApiError> {
+    auth.require_permission("shop.orders.manage")?;
+    let updated = ctx
+        .db
+        .update_order_status(&id, &req.order_status, &req.payment_status)
+        .await?;
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "order.status_updated",
+            "order",
+            &updated.id,
+            json!({
+                "orderNumber": updated.order_number,
+                "orderStatus": updated.order_status,
+                "paymentStatus": updated.payment_status
+            }),
+        )
+        .await?;
+    Ok(Json(updated))
+}

@@ -21,6 +21,48 @@
       <section class="ff-bento-card"><h2>{{ blk.data.headline }}</h2>{% if blk.data.subheadline %}<p>{{ blk.data.subheadline }}</p>{% endif %}{% if blk.data.ctaLabel and blk.data.ctaUrl %}<a class="ff-btn" href="{{ blk.data.ctaUrl }}">{{ blk.data.ctaLabel }}</a>{% endif %}</section>
     {% elif blk.kind == "cta" %}
       <section class="ff-bento-card"><h3>{{ blk.data.title }}</h3>{% if blk.data.description %}<p>{{ blk.data.description }}</p>{% endif %}{% if blk.data.buttonLabel and blk.data.buttonUrl %}<a class="ff-btn" href="{{ blk.data.buttonUrl }}">{{ blk.data.buttonLabel }}</a>{% endif %}</section>
+    {% elif blk.kind == "services" %}
+      <section class="ff-section">
+        {% if blk.data.heading %}<h2>{{ blk.data.heading }}</h2>{% endif %}
+        <div class="ff-bento-grid">
+          {% for svc in blk.data.items | default([]) %}<article class="ff-bento-card"><h3>{{ svc.title }}</h3><p>{{ svc.description }}</p></article>{% endfor %}
+        </div>
+      </section>
+    {% elif blk.kind == "pricing" %}
+      <section class="ff-section">
+        {% if blk.data.heading %}<h2>{{ blk.data.heading }}</h2>{% endif %}
+        <div class="ff-bento-grid">
+          {% for tier in blk.data.tiers | default([]) %}
+            <article class="ff-bento-card">
+              <h3>{{ tier.name }}</h3>
+              <p class="ff-stat-val">{{ tier.price }}</p>
+              {% if tier.features %}<ul>{% for feat in tier.features %}<li>{{ feat }}</li>{% endfor %}</ul>{% endif %}
+              {% if tier.ctaLabel and tier.ctaUrl %}<a class="ff-btn" href="{{ tier.ctaUrl }}">{{ tier.ctaLabel }}</a>{% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      </section>
+    {% elif blk.kind == "faq" %}
+      <section class="ff-section">
+        {% if blk.data.heading %}<h2>{{ blk.data.heading }}</h2>{% endif %}
+        {% for qa in blk.data.items | default([]) %}<details class="ff-bento-card" style="margin-bottom:10px;"><summary style="font-weight:700;cursor:pointer;">{{ qa.question }}</summary><p style="margin-top:8px;">{{ qa.answer }}</p></details>{% endfor %}
+      </section>
+    {% elif blk.kind == "contact_form" %}
+      <section class="ff-bento-card">
+        <h3>{{ blk.data.heading | default('Contact Us') }}</h3>
+        {% if blk.data.description %}<p>{{ blk.data.description }}</p>{% endif %}
+        <form class="fc-contact-form" data-fc-contact="1">
+          <input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true" />
+          <label>Name <input required name="name" type="text" /></label>
+          <label>Email <input required name="email" type="email" /></label>
+          <label>Phone <input name="phone" type="tel" /></label>
+          <label>Company <input name="company" type="text" /></label>
+          <label>Subject <input name="subject" type="text" /></label>
+          <label>Message <textarea required name="message" rows="4"></textarea></label>
+          <button type="submit" class="ff-btn">{{ blk.data.submitLabel | default('Send Message') }}</button>
+          <p class="fc-form-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
     {% elif blk.kind == "image" %}
       <figure class="fc-figure">
         <picture>

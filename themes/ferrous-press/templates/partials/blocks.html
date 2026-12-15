@@ -42,6 +42,62 @@
           <a class="fc-btn" href="{{ blk.data.buttonUrl }}">{{ blk.data.buttonLabel }}</a>
         {% endif %}
       </section>
+    {% elif blk.kind == "services" %}
+      <section class="fc-module-section">
+        {% if blk.data.heading %}<h2>{{ blk.data.heading }}</h2>{% endif %}
+        <div class="fc-card-grid">
+          {% for svc in blk.data.items | default([]) %}
+            <article class="fc-card-item">
+              <h3>{{ svc.title }}</h3>
+              <p>{{ svc.description }}</p>
+            </article>
+          {% endfor %}
+        </div>
+      </section>
+    {% elif blk.kind == "pricing" %}
+      <section class="fc-module-section">
+        {% if blk.data.heading %}<h2>{{ blk.data.heading }}</h2>{% endif %}
+        <div class="fc-card-grid">
+          {% for tier in blk.data.tiers | default([]) %}
+            <article class="fc-card-item">
+              <h3>{{ tier.name }}</h3>
+              <p class="fc-price-tag">{{ tier.price }}</p>
+              {% if tier.features %}
+                <ul>{% for feat in tier.features %}<li>{{ feat }}</li>{% endfor %}</ul>
+              {% endif %}
+              {% if tier.ctaLabel and tier.ctaUrl %}<a class="fc-btn" href="{{ tier.ctaUrl }}">{{ tier.ctaLabel }}</a>{% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      </section>
+    {% elif blk.kind == "faq" %}
+      <section class="fc-module-section">
+        {% if blk.data.heading %}<h2>{{ blk.data.heading }}</h2>{% endif %}
+        <div class="fc-faq-list">
+          {% for qa in blk.data.items | default([]) %}
+            <details class="fc-faq-item">
+              <summary>{{ qa.question }}</summary>
+              <p>{{ qa.answer }}</p>
+            </details>
+          {% endfor %}
+        </div>
+      </section>
+    {% elif blk.kind == "contact_form" %}
+      <section class="fc-module-section">
+        <h3>{{ blk.data.heading | default('Liên hệ / Contact Us') }}</h3>
+        {% if blk.data.description %}<p>{{ blk.data.description }}</p>{% endif %}
+        <form class="fc-contact-form" data-fc-contact="1">
+          <input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true" />
+          <label>Name <input required name="name" type="text" /></label>
+          <label>Email <input required name="email" type="email" /></label>
+          <label>Phone <input name="phone" type="tel" /></label>
+          <label>Company <input name="company" type="text" /></label>
+          <label>Subject <input name="subject" type="text" /></label>
+          <label>Message <textarea required name="message" rows="4"></textarea></label>
+          <button type="submit" class="fc-btn">{{ blk.data.submitLabel | default('Send Message') }}</button>
+          <p class="fc-form-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
     {% elif blk.kind == "image" %}
       <figure class="fc-figure">
         <picture>

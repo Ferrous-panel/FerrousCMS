@@ -10,10 +10,15 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 ## Architecture Highlights
 
 - **Single Production Binary (Zero Node.js in Production)**: Node.js is strictly used at development/build time for `admin-ui/`. Production compiles the React/Tailwind bundle directly into the `ferrous-cms` binary via `rust-embed`.
-- **Dual Database (`SQLx`)**: First-class migrations (`0001_core.sql`, `0002_cms_core.sql`) and parameterized repositories for both **PostgreSQL 15+** and **SQLite 3 (WAL + FK + FTS5)**.
+- **Dual Database (`SQLx`)**: First-class migrations (`0001_core.sql` → `0004_modules.sql`) and parameterized repositories for both **PostgreSQL 15+** and **SQLite 3 (WAL + FK + FTS5)**.
 - **Core CMS Engine**:
   - **Dynamic Content Types & Taxonomies**: Create custom content types from the Admin UI with typed custom fields (`text`, `textarea`, `number`, `boolean`, `select`, `date`, `media`, `relation`) enforced server-side, plus multilingual taxonomies & terms.
-  - **Drag-and-Drop Block Editor**: 10 structured block kinds (`heading`, `paragraph`, `image` with responsive `<picture>` AVIF/WebP/fallback, `quote`, `code`, `list`, `callout`, `hero`, `cta`, `html` sanitized via `ammonia`), drafts, scheduled publishing background worker, immutable revision history with 1-click restore, and temporary tokenized previews (`/preview/{token}` with `X-Robots-Tag: noindex, nofollow`).
+  - **Drag-and-Drop Block Editor**: 14 structured block kinds (`heading`, `paragraph`, `image` with responsive `<picture>` AVIF/WebP/fallback, `quote`, `code`, `list`, `callout`, `hero`, `cta`, `services`, `pricing`, `faq`, `contact_form`, `html` sanitized via `ammonia`), drafts, scheduled publishing background worker, immutable revision history with 1-click restore, and temporary tokenized previews (`/preview/{token}` with `X-Robots-Tag: noindex, nofollow`).
+  - **Toggleable Site Modules**:
+    - **News** (`/news`, `/authors/{username}`, `/rss.xml`, `/sitemap.xml`) with categories, tags, featured stories, and search.
+    - **Shop** (`/shop`, `/shop/{slug}`, `/api/v1/public/shop/*`, Admin Shop) with strict server-side `i64` integer pricing, atomic inventory decrement + cancel-restock, coupons, **COD** & offline **EMVCo / NAPAS 247 VietQR** SVG QR generator.
+    - **Company** — composable landing blocks (`hero`, `services`, `pricing`, `faq`, `contact_form`) + honeypot/rate-limited Contact Leads inbox.
+    - **Portfolio** (`/portfolio`, `/portfolio/{slug}`) — projects, metrics, responsive gallery, and block-powered case studies.
   - **Safe Media Library**: Magic-byte format verification (PNG/JPEG/WebP/GIF — blocks SVG XSS), decompression-bomb guard (max 8192px / 32MP), off-worker `spawn_blocking` + `Semaphore(4)` pipeline generating resized (`320w`, `800w`, `1600w`) **WebP & AVIF** variants, and symlink/traversal-proof serving under `/media/*`.
   - **Navigation Menus**: Multilingual `header` / `footer` / `mobile` / `sidebar` menus rendered live on public SSR pages.
   - **REST API + OpenAPI 3.1 + SSRF-Guarded Webhooks**: Live `/api/v1/openapi.json` and offline strict-CSP `/api/v1/docs`, plus HMAC-SHA256 signed webhooks with DNS-pinned SSRF protection (blocks loopback, RFC1918, CGNAT, link-local/metadata IPs) and delivery logs.
@@ -30,7 +35,7 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 - [x] **Phase 1 — Workspace, Dual DB (PG/SQLite), Core Auth/RBAC/2FA, Audit Log, i18n (`vi`/`en`), Setup Wizard (Web + CLI), Public SSR Foundation & Embedded Admin UI**
 - [x] **Phase 2 — Dynamic Content Types, Drag-and-Drop Block Editor, Revisions/Scheduling/Preview, Media Library (resize + WebP/AVIF), Menus, OpenAPI 3.1, Webhooks & `.tar.zst` Backup/Restore**
 - [x] **Phase 3 — Theme Engine, Child Themes, Safe ZIP Installer, Live Customizer & 4 Built-in Themes (`ferrous-press`, `ferrous-atelier`, `ferrous-foundry`, `ferrous-folio`)**
-- [ ] **Phase 4** — Full Site Modules (`news`, `shop` with server-side `i64` money + COD/VietQR, `company`, `portfolio`)
+- [x] **Phase 4 — Full Site Modules (`news`, `shop` with server-side `i64` money + COD/VietQR, `company`, `portfolio`)**
 - [ ] **Phase 5** — Wasmtime Plugin Sandbox, Permission Approval Flow, `plugin-sdk` & 3 Sample WASM Plugins
 - [ ] **Phase 6** — Ferrous Panel 1-Click Deploy, Dedicated Per-Site Linux User (`fcms_<slug>`), Nginx/FerrousX, Update/Backup/Uninstall Integration
 - [ ] **Phase 7** — Security Hardening Review, Lighthouse/WCAG AA Audit & Final Documentation
@@ -110,7 +115,8 @@ ferrous-cms version [--json]
 └── docs/
     ├── architecture.md                # Full architecture & database schema reference
     ├── api-and-webhooks.md            # OpenAPI 3.1, HMAC webhook verification, media & backup guide
-    └── themes-and-customizer.md       # Theme engine, child themes, safe ZIP installer & Live Customizer
+    ├── themes-and-customizer.md       # Theme engine, child themes, safe ZIP installer & Live Customizer
+    └── modules-guide.md               # News, Shop (i64 money + COD/VietQR), Company & Portfolio modules
 ```
 
 ---

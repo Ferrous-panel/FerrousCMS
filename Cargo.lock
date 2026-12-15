@@ -1071,7 +1071,9 @@ dependencies = [
 name = "ferrous-cms-mod-shop"
 version = "0.1.0"
 dependencies = [
+ "qrcode",
  "serde",
+ "thiserror",
 ]
 
 [[package]]

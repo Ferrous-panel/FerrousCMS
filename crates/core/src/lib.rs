@@ -7,9 +7,15 @@ pub mod error;
 pub mod i18n;
 pub mod media;
 pub mod models;
+pub mod modules_repo;
 pub mod repo;
 pub mod security;
 pub mod webhooks;
+
+pub use ferrous_cms_mod_company;
+pub use ferrous_cms_mod_news;
+pub use ferrous_cms_mod_portfolio;
+pub use ferrous_cms_mod_shop;
 
 use crate::config::Config;
 use crate::db::DbPool;
@@ -24,6 +30,7 @@ pub struct AppContext {
     pub config: Arc<Config>,
     pub db: DbPool,
     pub auth_rate_limiter: Arc<RateLimiter>,
+    pub public_rate_limiter: Arc<RateLimiter>,
     pub started_at: Instant,
 }
 
@@ -35,6 +42,7 @@ impl AppContext {
             config: Arc::new(config),
             db,
             auth_rate_limiter: Arc::new(RateLimiter::new(8, Duration::from_secs(15 * 60), 4096)),
+            public_rate_limiter: Arc::new(RateLimiter::new(30, Duration::from_secs(10 * 60), 4096)),
             started_at: Instant::now(),
         })
     }

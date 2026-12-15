@@ -1,10 +1,13 @@
 pub mod auth;
 pub mod backups;
+pub mod company;
 pub mod content;
 pub mod media;
 pub mod menus;
 pub mod openapi;
+pub mod portfolio;
 pub mod setup;
+pub mod shop;
 pub mod system;
 pub mod themes;
 pub mod users;

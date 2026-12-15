@@ -1,3 +1,5 @@
+mod modules_ssr;
+
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::middleware::from_fn_with_state;
@@ -529,6 +531,22 @@ pub fn build_app_router(ctx: AppContext) -> Router {
         .route("/", get(get_public_home))
         .route("/p/{type_slug}/{slug}", get(get_public_entry))
         .route("/preview/{token}", get(get_preview_entry))
+        // Phase 4 toggleable site module public routes
+        .route("/news", get(modules_ssr::get_news_hub))
+        .route("/authors/{username}", get(modules_ssr::get_author_page))
+        .route("/rss.xml", get(modules_ssr::get_rss_xml))
+        .route("/sitemap.xml", get(modules_ssr::get_sitemap_xml))
+        .route("/shop", get(modules_ssr::get_shop_catalog))
+        .route("/shop/{slug}", get(modules_ssr::get_shop_product_detail))
+        .route("/portfolio", get(modules_ssr::get_portfolio_index))
+        .route(
+            "/portfolio/{slug}",
+            get(modules_ssr::get_portfolio_case_study),
+        )
+        .route(
+            "/static/modules.js",
+            get(modules_ssr::get_public_modules_js),
+        )
         .route(
             "/themes/{slug}/assets/{*path}",
             get(serve_theme_asset_handler),

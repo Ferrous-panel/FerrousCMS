@@ -11,9 +11,10 @@ import { tr, UiLang } from '../i18n';
 interface Props {
   lang: UiLang;
   user: PublicUser;
+  onSettingsSaved?: (settings: SiteSettings) => void;
 }
 
-export function SettingsPage({ lang, user }: Props) {
+export function SettingsPage({ lang, user, onSettingsSaved }: Props) {
   const [settings, setSettings] = useState<SiteSettings | null>(null);
   const [modules, setModules] = useState<ModuleDescriptor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -85,6 +86,7 @@ export function SettingsPage({ lang, user }: Props) {
       );
       setSettings(res.settings);
       setModules(res.modules);
+      onSettingsSaved?.(res.settings);
       setNotice(tr(lang, 'Đã lưu cài đặt website & cấu hình module.', 'Saved site settings and module configuration.'));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

@@ -27,6 +27,10 @@ const BLOCK_CATALOG: { kind: BlockKind; labelVi: string; labelEn: string }[] = [
   { kind: 'callout', labelVi: 'Hộp ghi chú', labelEn: 'Callout' },
   { kind: 'hero', labelVi: 'Hero Banner', labelEn: 'Hero Banner' },
   { kind: 'cta', labelVi: 'Kêu gọi (CTA)', labelEn: 'Call to Action' },
+  { kind: 'services', labelVi: 'Dịch vụ', labelEn: 'Services' },
+  { kind: 'pricing', labelVi: 'Bảng giá', labelEn: 'Pricing' },
+  { kind: 'faq', labelVi: 'Hỏi đáp (FAQ)', labelEn: 'FAQ' },
+  { kind: 'contact_form', labelVi: 'Form liên hệ', labelEn: 'Contact Form' },
   { kind: 'html', labelVi: 'HTML an toàn', labelEn: 'Safe HTML' },
 ];
 
@@ -51,6 +55,51 @@ function createDefaultBlock(kind: BlockKind): ContentBlock {
       return { id, kind, data: { headline: '', subheadline: '', ctaLabel: '', ctaUrl: '/' } };
     case 'cta':
       return { id, kind, data: { title: '', description: '', buttonLabel: '', buttonUrl: '/' } };
+    case 'services':
+      return {
+        id,
+        kind,
+        data: {
+          heading: 'Dịch vụ của chúng tôi',
+          items: [{ title: 'Tư vấn & Kiến trúc', description: 'Thiết kế hệ thống Rust hiệu năng cao.' }],
+        },
+      };
+    case 'pricing':
+      return {
+        id,
+        kind,
+        data: {
+          heading: 'Bảng giá dịch vụ',
+          tiers: [
+            {
+              name: 'Starter',
+              price: '990.000 ₫/tháng',
+              features: ['1 Website VPS', 'SSL tự động', 'Hỗ trợ email'],
+              ctaLabel: 'Liên hệ ngay',
+              ctaUrl: '#contact',
+            },
+          ],
+        },
+      };
+    case 'faq':
+      return {
+        id,
+        kind,
+        data: {
+          heading: 'Câu hỏi thường gặp',
+          items: [{ question: 'Thời gian triển khai mất bao lâu?', answer: 'Từ 3 đến 7 ngày làm việc.' }],
+        },
+      };
+    case 'contact_form':
+      return {
+        id,
+        kind,
+        data: {
+          heading: 'Liên hệ với chúng tôi',
+          description: 'Để lại thông tin, đội ngũ sẽ phản hồi trong vòng 24 giờ.',
+          submitLabel: 'Gửi liên hệ',
+        },
+      };
     case 'html':
       return { id, kind, data: { html: '<p></p>' } };
   }
@@ -428,6 +477,264 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
                     )}
                   </div>
                 )}
+              </div>
+            )}
+
+            {blk.kind === 'services' && (() => {
+              const items = Array.isArray(blk.data.items)
+                ? (blk.data.items as { title?: string; description?: string }[])
+                : [];
+              return (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={String(blk.data.heading ?? '')}
+                    onChange={(e) => updateBlockData(idx, { heading: e.target.value })}
+                    placeholder={tr(lang, 'Tiêu đề mục dịch vụ', 'Services section heading')}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm font-semibold"
+                  />
+                  {items.map((svc, sIdx) => (
+                    <div key={sIdx} className="grid sm:grid-cols-2 gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                      <input
+                        type="text"
+                        value={svc.title ?? ''}
+                        onChange={(e) => {
+                          const next = items.map((it, i) => (i === sIdx ? { ...it, title: e.target.value } : it));
+                          updateBlockData(idx, { items: next });
+                        }}
+                        placeholder={tr(lang, 'Tên dịch vụ', 'Service title')}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-medium"
+                      />
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={svc.description ?? ''}
+                          onChange={(e) => {
+                            const next = items.map((it, i) => (i === sIdx ? { ...it, description: e.target.value } : it));
+                            updateBlockData(idx, { items: next });
+                          }}
+                          placeholder={tr(lang, 'Mô tả dịch vụ', 'Service description')}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => updateBlockData(idx, { items: items.filter((_, i) => i !== sIdx) })}
+                          className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-red-600 cursor-pointer"
+                          aria-label="Remove service"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => updateBlockData(idx, { items: [...items, { title: '', description: '' }] })}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 hover:border-orange-500 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    {tr(lang, 'Thêm dịch vụ', 'Add service')}
+                  </button>
+                </div>
+              );
+            })()}
+
+            {blk.kind === 'pricing' && (() => {
+              const tiers = Array.isArray(blk.data.tiers)
+                ? (blk.data.tiers as {
+                    name?: string;
+                    price?: string;
+                    features?: string[];
+                    ctaLabel?: string;
+                    ctaUrl?: string;
+                  }[])
+                : [];
+              return (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={String(blk.data.heading ?? '')}
+                    onChange={(e) => updateBlockData(idx, { heading: e.target.value })}
+                    placeholder={tr(lang, 'Tiêu đề bảng giá', 'Pricing section heading')}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm font-semibold"
+                  />
+                  {tiers.map((tier, tIdx) => (
+                    <div key={tIdx} className="space-y-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                      <div className="grid sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={tier.name ?? ''}
+                          onChange={(e) => {
+                            const next = tiers.map((t, i) => (i === tIdx ? { ...t, name: e.target.value } : t));
+                            updateBlockData(idx, { tiers: next });
+                          }}
+                          placeholder={tr(lang, 'Tên gói (vd: Pro)', 'Tier name (e.g. Pro)')}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-semibold"
+                        />
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={tier.price ?? ''}
+                            onChange={(e) => {
+                              const next = tiers.map((t, i) => (i === tIdx ? { ...t, price: e.target.value } : t));
+                              updateBlockData(idx, { tiers: next });
+                            }}
+                            placeholder={tr(lang, 'Giá hiển thị (vd: 1.990.000 ₫/tháng)', 'Display price')}
+                            className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => updateBlockData(idx, { tiers: tiers.filter((_, i) => i !== tIdx) })}
+                            className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-red-600 cursor-pointer"
+                            aria-label="Remove tier"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={Array.isArray(tier.features) ? tier.features.join('\n') : ''}
+                        onChange={(e) => {
+                          const feats = e.target.value.split('\n');
+                          const next = tiers.map((t, i) => (i === tIdx ? { ...t, features: feats } : t));
+                          updateBlockData(idx, { tiers: next });
+                        }}
+                        placeholder={tr(lang, 'Tính năng mỗi dòng một mục…', 'One feature per line…')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                      />
+                      <div className="grid sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={tier.ctaLabel ?? ''}
+                          onChange={(e) => {
+                            const next = tiers.map((t, i) => (i === tIdx ? { ...t, ctaLabel: e.target.value } : t));
+                            updateBlockData(idx, { tiers: next });
+                          }}
+                          placeholder={tr(lang, 'Nhãn nút đăng ký', 'CTA button label')}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={tier.ctaUrl ?? ''}
+                          onChange={(e) => {
+                            const next = tiers.map((t, i) => (i === tIdx ? { ...t, ctaUrl: e.target.value } : t));
+                            updateBlockData(idx, { tiers: next });
+                          }}
+                          placeholder="#contact"
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateBlockData(idx, {
+                        tiers: [
+                          ...tiers,
+                          { name: '', price: '', features: [''], ctaLabel: '', ctaUrl: '#contact' },
+                        ],
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 hover:border-orange-500 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    {tr(lang, 'Thêm gói giá', 'Add pricing tier')}
+                  </button>
+                </div>
+              );
+            })()}
+
+            {blk.kind === 'faq' && (() => {
+              const items = Array.isArray(blk.data.items)
+                ? (blk.data.items as { question?: string; answer?: string }[])
+                : [];
+              return (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={String(blk.data.heading ?? '')}
+                    onChange={(e) => updateBlockData(idx, { heading: e.target.value })}
+                    placeholder={tr(lang, 'Tiêu đề mục FAQ', 'FAQ section heading')}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm font-semibold"
+                  />
+                  {items.map((qa, qIdx) => (
+                    <div key={qIdx} className="space-y-1.5 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={qa.question ?? ''}
+                          onChange={(e) => {
+                            const next = items.map((it, i) => (i === qIdx ? { ...it, question: e.target.value } : it));
+                            updateBlockData(idx, { items: next });
+                          }}
+                          placeholder={tr(lang, 'Câu hỏi…', 'Question…')}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-medium"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => updateBlockData(idx, { items: items.filter((_, i) => i !== qIdx) })}
+                          className="p-1.5 rounded border border-slate-300 dark:border-slate-700 text-red-600 cursor-pointer"
+                          aria-label="Remove FAQ item"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={qa.answer ?? ''}
+                        onChange={(e) => {
+                          const next = items.map((it, i) => (i === qIdx ? { ...it, answer: e.target.value } : it));
+                          updateBlockData(idx, { items: next });
+                        }}
+                        placeholder={tr(lang, 'Câu trả lời…', 'Answer…')}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                      />
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => updateBlockData(idx, { items: [...items, { question: '', answer: '' }] })}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border border-slate-300 dark:border-slate-700 hover:border-orange-500 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    {tr(lang, 'Thêm câu hỏi', 'Add FAQ item')}
+                  </button>
+                </div>
+              );
+            })()}
+
+            {blk.kind === 'contact_form' && (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={String(blk.data.heading ?? '')}
+                  onChange={(e) => updateBlockData(idx, { heading: e.target.value })}
+                  placeholder={tr(lang, 'Tiêu đề form liên hệ', 'Contact form heading')}
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-sm font-semibold"
+                />
+                <input
+                  type="text"
+                  value={String(blk.data.description ?? '')}
+                  onChange={(e) => updateBlockData(idx, { description: e.target.value })}
+                  placeholder={tr(lang, 'Mô tả hướng dẫn', 'Intro description')}
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                />
+                <input
+                  type="text"
+                  value={String(blk.data.submitLabel ?? '')}
+                  onChange={(e) => updateBlockData(idx, { submitLabel: e.target.value })}
+                  placeholder={tr(lang, 'Chữ trên nút gửi', 'Submit button label')}
+                  className="w-60 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                />
+                <div className="text-[11px] text-slate-500">
+                  {tr(
+                    lang,
+                    'Form này gửi dữ liệu thật về /api/v1/public/contact (chống spam honeypot + rate-limit) và lưu vào hộp thư Liên hệ (module Company).',
+                    'Submits live to /api/v1/public/contact (honeypot + rate-limited) and saves into Contact Leads (requires Company module active).',
+                  )}
+                </div>
               </div>
             )}
 

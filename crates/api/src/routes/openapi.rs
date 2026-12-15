@@ -350,6 +350,132 @@ pub async fn get_openapi_json() -> Json<Value> {
     );
     add_path(
         &mut paths,
+        "/public/shop/products",
+        &[("get", "Shop", "List active storefront products & variants")],
+    );
+    add_path(
+        &mut paths,
+        "/public/shop/cart",
+        &[(
+            "get",
+            "Shop",
+            "Read server-hydrated cart with integer i64 totals",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/public/shop/cart/items",
+        &[(
+            "post",
+            "Shop",
+            "Add or update cart item quantity (stock-checked)",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/public/shop/cart/coupon",
+        &[("post", "Shop", "Apply or remove coupon on server cart")],
+    );
+    add_path(
+        &mut paths,
+        "/public/shop/checkout",
+        &[(
+            "post",
+            "Shop",
+            "Atomic checkout with COD or EMVCo VietQR + SVG QR",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/shop/config",
+        &[
+            ("get", "Shop Admin", "Get Shop config"),
+            (
+                "put",
+                "Shop Admin",
+                "Update Shop shipping, COD & VietQR settings",
+            ),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/shop/products",
+        &[
+            ("get", "Shop Admin", "List products"),
+            (
+                "post",
+                "Shop Admin",
+                "Create product with SKU variants & stock",
+            ),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/shop/products/{id}",
+        &[
+            ("put", "Shop Admin", "Update product"),
+            ("delete", "Shop Admin", "Delete product"),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/shop/coupons",
+        &[
+            ("get", "Shop Admin", "List coupons"),
+            ("post", "Shop Admin", "Create fixed/percent coupon"),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/shop/orders",
+        &[("get", "Shop Admin", "List customer orders")],
+    );
+    add_path(
+        &mut paths,
+        "/shop/orders/{id}/status",
+        &[(
+            "put",
+            "Shop Admin",
+            "Update order fulfillment/payment status",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/public/contact",
+        &[(
+            "post",
+            "Company",
+            "Submit public contact form (rate-limited + honeypot)",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/company/leads",
+        &[("get", "Company", "List incoming contact leads")],
+    );
+    add_path(
+        &mut paths,
+        "/company/leads/{id}/status",
+        &[("put", "Company", "Update lead status")],
+    );
+    add_path(
+        &mut paths,
+        "/portfolio/projects",
+        &[
+            ("get", "Portfolio", "List portfolio projects"),
+            ("post", "Portfolio", "Create portfolio project"),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/portfolio/projects/{id}",
+        &[
+            ("put", "Portfolio", "Update project"),
+            ("delete", "Portfolio", "Delete project"),
+        ],
+    );
+    add_path(
+        &mut paths,
         "/webhooks",
         &[
             (
