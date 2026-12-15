@@ -37,7 +37,7 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 - [x] **Phase 3 — Theme Engine, Child Themes, Safe ZIP Installer, Live Customizer & 4 Built-in Themes (`ferrous-press`, `ferrous-atelier`, `ferrous-foundry`, `ferrous-folio`)**
 - [x] **Phase 4 — Full Site Modules (`news`, `shop` with server-side `i64` money + COD/VietQR, `company`, `portfolio`)**
 - [x] **Phase 5 — Wasmtime Plugin Sandbox, Permission Approval Flow, `plugin-sdk` & 3 Compiled Sample WASM Plugins (`ferrous-seo`, `ferrous-contact-autoresponder`, `ferrous-dev-payment`)**
-- [ ] **Phase 6** — Ferrous Panel 1-Click Deploy, Dedicated Per-Site Linux User (`fcms_<slug>`), Nginx/FerrousX, Update/Backup/Uninstall Integration
+- [x] **Phase 6 — Ferrous Panel 1-Click Deploy (`tpl-ferrous-cms`), Dedicated Per-Site Linux User (`fcms_<slug>`), Per-Site FerrousX/Nginx Reverse Proxy, Live `/healthz`, `.tar.zst` Backup, Update/Migrate & Clean Uninstall**
 - [ ] **Phase 7** — Security Hardening Review, Lighthouse/WCAG AA Audit & Final Documentation
 
 ---
@@ -118,7 +118,8 @@ ferrous-cms version [--json]
     ├── api-and-webhooks.md            # OpenAPI 3.1, HMAC webhook verification, media & backup guide
     ├── themes-and-customizer.md       # Theme engine, child themes, safe ZIP installer & Live Customizer
     ├── modules-guide.md               # News, Shop (i64 money + COD/VietQR), Company & Portfolio modules
-    └── plugin-sdk-guide.md            # Wasmtime sandbox, manifest/ABI v1 & 3 sample WASM plugins
+    ├── plugin-sdk-guide.md            # Wasmtime sandbox, manifest/ABI v1 & 3 sample WASM plugins
+    └── ferrous-panel-integration.md   # Ferrous Panel 1-Click, per-site UID isolation, FerrousX/Nginx & standalone guide
 ```
 
 ---
