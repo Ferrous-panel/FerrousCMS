@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+ammonia = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
 ferrous-cms-api = { workspace = true }
@@ -30,4 +31,5 @@ image = { workspace = true }
 rand = { workspace = true }
 tower = { workspace = true }
 uuid = { workspace = true }
+wat = "1"
 zip = { workspace = true }

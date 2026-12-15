@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -7,7 +7,14 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { BlockKind, ContentBlock, MediaItem } from '../api/client';
+import {
+  apiRequest,
+  BlockKind,
+  ContentBlock,
+  MediaItem,
+  PluginBlockCapability,
+  PluginCapabilitiesResponse,
+} from '../api/client';
 import { tr, UiLang } from '../i18n';
 
 interface Props {
@@ -31,6 +38,7 @@ const BLOCK_CATALOG: { kind: BlockKind; labelVi: string; labelEn: string }[] = [
   { kind: 'pricing', labelVi: 'Bảng giá', labelEn: 'Pricing' },
   { kind: 'faq', labelVi: 'Hỏi đáp (FAQ)', labelEn: 'FAQ' },
   { kind: 'contact_form', labelVi: 'Form liên hệ', labelEn: 'Contact Form' },
+  { kind: 'plugin_block', labelVi: 'Plugin Block (WASM)', labelEn: 'Plugin Block (WASM)' },
   { kind: 'html', labelVi: 'HTML an toàn', labelEn: 'Safe HTML' },
 ];
 
@@ -100,6 +108,8 @@ function createDefaultBlock(kind: BlockKind): ContentBlock {
           submitLabel: 'Gửi liên hệ',
         },
       };
+    case 'plugin_block':
+      return { id, kind, data: { pluginSlug: '', blockKind: '', note: '', prompt: '' } };
     case 'html':
       return { id, kind, data: { html: '<p></p>' } };
   }
@@ -108,6 +118,21 @@ function createDefaultBlock(kind: BlockKind): ContentBlock {
 export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [mediaPickerFor, setMediaPickerFor] = useState<number | null>(null);
+  const [pluginBlocks, setPluginBlocks] = useState<PluginBlockCapability[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    apiRequest<PluginCapabilitiesResponse>('GET', '/api/v1/plugins/capabilities')
+      .then((res) => {
+        if (mounted) setPluginBlocks(res.blocks);
+      })
+      .catch(() => {
+        // non-fatal if plugin endpoint unavailable
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   function addBlock(kind: BlockKind) {
     onChange([...blocks, createDefaultBlock(kind)]);
@@ -733,6 +758,73 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
                     lang,
                     'Form này gửi dữ liệu thật về /api/v1/public/contact (chống spam honeypot + rate-limit) và lưu vào hộp thư Liên hệ (module Company).',
                     'Submits live to /api/v1/public/contact (honeypot + rate-limited) and saves into Contact Leads (requires Company module active).',
+                  )}
+                </div>
+              </div>
+            )}
+
+            {blk.kind === 'plugin_block' && (
+              <div className="space-y-2">
+                {pluginBlocks.length > 0 ? (
+                  <select
+                    value={
+                      blk.data.pluginSlug && blk.data.blockKind
+                        ? `${String(blk.data.pluginSlug)}:${String(blk.data.blockKind)}`
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const [pSlug, bKind] = e.target.value.split(':');
+                      updateBlockData(idx, {
+                        pluginSlug: pSlug ?? '',
+                        blockKind: bKind ?? '',
+                      });
+                    }}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
+                  >
+                    <option value="">
+                      {tr(lang, '— Chọn Plugin Block đang hoạt động —', '— Select an active Plugin Block —')}
+                    </option>
+                    {pluginBlocks.map((pb) => (
+                      <option
+                        key={`${pb.pluginSlug}:${pb.blockKind}`}
+                        value={`${pb.pluginSlug}:${pb.blockKind}`}
+                      >
+                        {pb.pluginName} ({pb.pluginSlug}:{pb.blockKind})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={String(blk.data.pluginSlug ?? '')}
+                      onChange={(e) => updateBlockData(idx, { pluginSlug: e.target.value })}
+                      placeholder="pluginSlug (e.g. ferrous-seo)"
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono"
+                    />
+                    <input
+                      type="text"
+                      value={String(blk.data.blockKind ?? '')}
+                      onChange={(e) => updateBlockData(idx, { blockKind: e.target.value })}
+                      placeholder="blockKind (e.g. seo_summary)"
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono"
+                    />
+                  </div>
+                )}
+                <input
+                  type="text"
+                  value={String(blk.data.note ?? blk.data.prompt ?? '')}
+                  onChange={(e) =>
+                    updateBlockData(idx, { note: e.target.value, prompt: e.target.value })
+                  }
+                  placeholder={tr(lang, 'Nội dung tham số gửi cho plugin block…', 'Optional text payload passed to plugin block…')}
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                />
+                <div className="text-[11px] text-slate-500">
+                  {tr(
+                    lang,
+                    'Block này được thực thi trong Wasmtime sandbox khi render SSR và làm sạch HTML qua ammonia.',
+                    'Rendered inside the Wasmtime sandbox during SSR and sanitized with ammonia.',
                   )}
                 </div>
               </div>

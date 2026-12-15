@@ -1,0 +1,47 @@
+slug = "ferrous-seo"
+name = "Ferrous SEO Optimizer"
+version = "1.0.0"
+description = "Appends SEO title suffixes, fills fallback meta descriptions & JSON-LD structured data, tracks published articles in isolated KV storage, adds an seo_summary block, and exposes /ext/ferrous-seo/audit."
+author = "FerrousCMS"
+api_version = 1
+wasm_file = "ferrous_seo.wasm"
+dev_only = false
+
+[limits]
+max_memory_mb = 8
+max_execution_ms = 150
+max_fuel = 3000000
+
+[permissions]
+kv_storage = true
+routes = ["/ext/ferrous-seo/audit"]
+hooks = ["filter:seo.meta", "action:entry.published"]
+blocks = ["seo_summary"]
+content_types = []
+http_outbound = []
+fs_data = false
+
+[[settings_schema]]
+key = "title_suffix"
+label_vi = "Hậu tố tiêu đề SEO"
+label_en = "SEO Title Suffix"
+kind = "text"
+default_value = " | FerrousCMS"
+description = "Appended automatically to public page titles via filter:seo.meta."
+
+[[settings_schema]]
+key = "default_robots"
+label_vi = "Chỉ thị Robots mặc định"
+label_en = "Default Robots Directive"
+kind = "select"
+default_value = "index, follow"
+options = ["index, follow", "noindex, follow", "noindex, nofollow"]
+description = "Meta robots tag emitted by the SEO plugin."
+
+[[settings_schema]]
+key = "org_name"
+label_vi = "Tên tổ chức (JSON-LD)"
+label_en = "Organization Name (JSON-LD)"
+kind = "text"
+default_value = "FerrousCMS Editorial"
+description = "Publisher name embedded into JSON-LD structured data."

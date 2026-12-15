@@ -20,6 +20,7 @@ pub const VALID_BLOCK_KINDS: &[&str] = &[
     "pricing",
     "faq",
     "contact_form",
+    "plugin_block",
     "html",
 ];
 

@@ -551,6 +551,70 @@ pub async fn get_openapi_json() -> Json<Value> {
         "/backups/{filename}",
         &[("delete", "Backups", "Delete a backup archive")],
     );
+    add_path(
+        &mut paths,
+        "/plugins",
+        &[(
+            "get",
+            "Plugins",
+            "List installed WASM plugins and bundled official sample plugins",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/capabilities",
+        &[(
+            "get",
+            "Plugins",
+            "List active plugin custom blocks and Shop payment gateways",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/install-bundled/{slug}",
+        &[(
+            "post",
+            "Plugins",
+            "Install a bundled sample WASM plugin into pending_approval state",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/upload",
+        &[(
+            "post",
+            "Plugins",
+            "Upload a safe plugin .zip (plugin.toml + .wasm) into pending_approval state",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/{slug}/approve",
+        &[(
+            "post",
+            "Plugins",
+            "Review and approve plugin permissions to activate it in Wasmtime sandbox",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/{slug}/disable",
+        &[("post", "Plugins", "Disable an active plugin")],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/{slug}/settings",
+        &[("put", "Plugins", "Update plugin configuration settings")],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/{slug}",
+        &[(
+            "delete",
+            "Plugins",
+            "Uninstall plugin and wipe its sandbox data",
+        )],
+    );
 
     Json(json!({
         "openapi": "3.1.0",

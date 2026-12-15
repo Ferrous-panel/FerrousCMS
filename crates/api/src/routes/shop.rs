@@ -186,7 +186,83 @@ pub async fn public_checkout(
     ctx.public_rate_limiter.record(&rate_key);
 
     let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
-    let order = ctx.db.checkout_cart(&hash, req).await?;
+
+    // If checkout requests a plugin payment provider (`plugin:<slug>`), verify the plugin is active
+    // and approved for `payment:charge` BEFORE reserving inventory.
+    let plugin_payment_slug = req
+        .payment_method
+        .trim()
+        .to_ascii_lowercase()
+        .strip_prefix("plugin:")
+        .map(String::from);
+    if let Some(ref pslug) = plugin_payment_slug {
+        let Some(p) = ctx.db.get_plugin_by_slug(pslug).await? else {
+            return Err(ApiError::from(CoreError::Validation(format!(
+                "payment plugin '{pslug}' is not installed"
+            ))));
+        };
+        if p.status != "active"
+            || !p
+                .approved_permissions
+                .hooks
+                .iter()
+                .any(|h| h == "payment:charge")
+        {
+            return Err(ApiError::from(CoreError::Forbidden(format!(
+                "payment plugin '{pslug}' is not active or lacks approved payment:charge permission"
+            ))));
+        }
+    }
+
+    let mut order = ctx.db.checkout_cart(&hash, req).await?;
+
+    if let Some(ref pslug) = plugin_payment_slug {
+        let charge_req = ferrous_cms_core::ferrous_cms_plugin_sdk::PaymentChargeRequest {
+            order_number: order.order_number.clone(),
+            amount: order.total_amount,
+            currency: order.currency.clone(),
+            customer_name: order.customer_name.clone(),
+            customer_email: order.customer_email.clone(),
+            customer_phone: order.customer_phone.clone(),
+        };
+        match ctx.execute_payment_plugin(pslug, charge_req, "vi").await {
+            Ok(outcome) if outcome.approved => {
+                order = ctx
+                    .db
+                    .update_order_payment_outcome(
+                        &order.id,
+                        &outcome.payment_status,
+                        &outcome.reference,
+                    )
+                    .await?;
+            }
+            Ok(outcome) => {
+                // Payment declined by plugin -> cancel order and restore stock atomically!
+                if let Err(cancel_err) = ctx
+                    .db
+                    .update_order_status(&order.id, "cancelled", "failed")
+                    .await
+                {
+                    tracing::error!(order_id = %order.id, error = %cancel_err, "failed to cancel declined plugin order");
+                }
+                return Err(ApiError::from(CoreError::Validation(format!(
+                    "payment declined by plugin '{pslug}': {}",
+                    outcome.message
+                ))));
+            }
+            Err(err) => {
+                // Plugin trapped/timed out -> cancel order and restore stock atomically without crashing CMS!
+                if let Err(cancel_err) = ctx
+                    .db
+                    .update_order_status(&order.id, "cancelled", "failed")
+                    .await
+                {
+                    tracing::error!(order_id = %order.id, error = %cancel_err, "failed to cancel errored plugin order");
+                }
+                return Err(ApiError::from(err));
+            }
+        }
+    }
 
     ctx.db
         .append_audit_log(
@@ -199,6 +275,7 @@ pub async fn public_checkout(
             json!({
                 "orderNumber": order.order_number,
                 "paymentMethod": order.payment_method,
+                "paymentStatus": order.payment_status,
                 "totalAmount": order.total_amount,
                 "currency": order.currency
             }),
@@ -212,10 +289,25 @@ pub async fn public_checkout(
             "id": order.id,
             "orderNumber": order.order_number,
             "paymentMethod": order.payment_method,
+            "paymentStatus": order.payment_status,
             "totalAmount": order.total_amount,
             "currency": order.currency
         }),
     );
+
+    ctx.run_plugin_action_hooks(
+        "action:order.created",
+        json!({
+            "id": order.id,
+            "orderNumber": order.order_number,
+            "paymentMethod": order.payment_method,
+            "paymentStatus": order.payment_status,
+            "totalAmount": order.total_amount,
+            "currency": order.currency
+        }),
+        "vi",
+    )
+    .await;
 
     Ok((StatusCode::CREATED, jar, Json(order)))
 }

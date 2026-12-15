@@ -1,5 +1,6 @@
 # Rust build artifacts
 /target
+/plugins/samples/target
 **/*.rs.bk
 
 # Frontend dev dependencies (dist/ is built before cargo build and kept out of git except placeholder if needed)

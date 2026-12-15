@@ -13,6 +13,7 @@ import {
   Menu as MenuIcon,
   Moon,
   Palette,
+  Puzzle,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -40,6 +41,7 @@ import { LeadsPage } from './pages/LeadsPage';
 import { LoginPage } from './pages/LoginPage';
 import { MediaPage } from './pages/MediaPage';
 import { MenusPage } from './pages/MenusPage';
+import { PluginsPage } from './pages/PluginsPage';
 import { PortfolioPage } from './pages/PortfolioPage';
 import { SecurityPage } from './pages/SecurityPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -59,6 +61,7 @@ type NavKey =
   | 'media'
   | 'menus'
   | 'themes'
+  | 'plugins'
   | 'webhooks'
   | 'backups'
   | 'users'
@@ -259,6 +262,15 @@ export function App() {
         hasPermission(user, 'settings.write'),
     },
     {
+      key: 'plugins',
+      label: tr(lang, 'Plugin WASM', 'WASM Plugins'),
+      icon: Puzzle,
+      visible:
+        hasPermission(user, 'plugins.manage') ||
+        hasPermission(user, 'settings.read') ||
+        hasPermission(user, 'settings.write'),
+    },
+    {
       key: 'webhooks',
       label: tr(lang, 'Webhooks & API', 'Webhooks & API'),
       icon: Webhook,
@@ -400,6 +412,7 @@ export function App() {
         {nav === 'media' && <MediaPage lang={lang} user={user} />}
         {nav === 'menus' && <MenusPage lang={lang} user={user} />}
         {nav === 'themes' && <ThemesPage lang={lang} user={user} />}
+        {nav === 'plugins' && <PluginsPage lang={lang} />}
         {nav === 'webhooks' && <WebhooksPage lang={lang} />}
         {nav === 'backups' && <BackupsPage lang={lang} />}
         {nav === 'users' && <UsersPage lang={lang} currentUser={user} />}

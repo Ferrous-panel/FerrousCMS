@@ -1,0 +1,43 @@
+slug = "ferrous-contact-autoresponder"
+name = "Contact Auto-Responder & Inquiry Block"
+version = "1.0.0"
+description = "Records incoming contact lead metrics in sandboxed KV storage, registers a Support FAQ content type, renders a quick_inquiry block, and exposes /ext/ferrous-contact-autoresponder/stats."
+author = "FerrousCMS"
+api_version = 1
+wasm_file = "ferrous_contact_autoresponder.wasm"
+dev_only = false
+
+[limits]
+max_memory_mb = 8
+max_execution_ms = 150
+max_fuel = 3000000
+
+[permissions]
+kv_storage = true
+routes = ["/ext/ferrous-contact-autoresponder/stats"]
+hooks = ["action:contact.submitted"]
+blocks = ["quick_inquiry"]
+http_outbound = []
+fs_data = false
+
+[[permissions.content_types]]
+slug = "support_faq"
+name_vi = "FAQ Hỗ trợ (Plugin)"
+name_en = "Support FAQ (Plugin)"
+description = "Support knowledge-base entries registered by the Contact Auto-Responder plugin."
+
+[[settings_schema]]
+key = "auto_reply_heading"
+label_vi = "Tiêu đề phản hồi tự động"
+label_en = "Auto-Reply Heading"
+kind = "text"
+default_value = "Cảm ơn bạn đã gửi yêu cầu!"
+description = "Stored alongside each lead in plugin KV and shown in the quick_inquiry block."
+
+[[settings_schema]]
+key = "sla_hours"
+label_vi = "Cam kết phản hồi (giờ)"
+label_en = "Response SLA (hours)"
+kind = "text"
+default_value = "24"
+description = "Displayed in the quick_inquiry block and stats API."

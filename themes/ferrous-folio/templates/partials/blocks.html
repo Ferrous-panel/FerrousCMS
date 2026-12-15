@@ -71,6 +71,8 @@
         </picture>
         {% if blk.data.caption %}<figcaption>{{ blk.data.caption }}</figcaption>{% endif %}
       </figure>
+    {% elif blk.kind == "plugin_block" %}
+      <div class="fc-plugin-block">{{ blk.data.renderedHtml | default('') | sanitize_html }}</div>
     {% elif blk.kind == "html" %}
       <div class="fc-rich-html">{{ blk.data.html | default('') | sanitize_html }}</div>
     {% endif %}

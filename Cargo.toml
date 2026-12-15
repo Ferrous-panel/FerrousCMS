@@ -17,7 +17,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.86"
 license = "MIT OR Apache-2.0"
 
 [workspace.lints.rust]
@@ -57,6 +57,9 @@ minijinja = { version = "2.9", features = ["fuel", "builtins", "urlencode", "jso
 rust-embed = { version = "8.7", features = ["interpolate-folder-path"] }
 mime_guess = "2.0"
 
+# WebAssembly Plugin Sandbox (Phase 5)
+wasmtime = { version = "36", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
+
 # Security, crypto & auth
 argon2 = "0.5"
 rand = "0.8"
@@ -93,6 +96,7 @@ ferrous-cms-core = { path = "crates/core" }
 ferrous-cms-api = { path = "crates/api" }
 ferrous-cms-web = { path = "crates/web" }
 ferrous-cms-theme = { path = "crates/theme" }
+ferrous-cms-plugin-host = { path = "crates/plugin-host" }
 ferrous-cms-plugin-sdk = { path = "crates/plugin-sdk" }
 ferrous-cms-mod-news = { path = "crates/modules/news" }
 ferrous-cms-mod-shop = { path = "crates/modules/shop" }

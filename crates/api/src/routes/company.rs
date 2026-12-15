@@ -80,6 +80,20 @@ pub async fn public_submit_contact(
             "lead.created",
             json!({ "id": saved.id, "name": saved.name, "email": saved.email, "subject": saved.subject }),
         );
+        ctx.run_plugin_action_hooks(
+            "action:contact.submitted",
+            json!({
+                "id": saved.id,
+                "name": saved.name,
+                "email": saved.email,
+                "phone": saved.phone,
+                "company": saved.company,
+                "subject": saved.subject,
+                "message": saved.message
+            }),
+            "vi",
+        )
+        .await;
     }
 
     Ok((

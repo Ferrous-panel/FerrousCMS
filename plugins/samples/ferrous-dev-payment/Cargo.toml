@@ -1,0 +1,12 @@
+[package]
+name = "ferrous-dev-payment"
+version = "1.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ferrous-cms-plugin-sdk = { path = "../../../crates/plugin-sdk" }
+serde_json = "1.0"

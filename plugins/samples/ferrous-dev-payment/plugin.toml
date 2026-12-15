@@ -1,0 +1,39 @@
+slug = "ferrous-dev-payment"
+name = "Dev Mock Payment Gateway (DEV ONLY)"
+version = "1.0.0"
+description = "DEVELOPMENT-ONLY simulated Shop payment gateway for end-to-end testing without real money. Never approve or use in production."
+author = "FerrousCMS"
+api_version = 1
+wasm_file = "ferrous_dev_payment.wasm"
+dev_only = true
+
+[limits]
+max_memory_mb = 8
+max_execution_ms = 150
+max_fuel = 3000000
+
+[permissions]
+kv_storage = true
+routes = ["/ext/ferrous-dev-payment/status"]
+hooks = ["payment:charge"]
+blocks = []
+content_types = []
+http_outbound = []
+fs_data = false
+
+[[settings_schema]]
+key = "merchant_label"
+label_vi = "Nhãn Merchant giả lập"
+label_en = "Simulated Merchant Label"
+kind = "text"
+default_value = "FERROUS-DEV-SANDBOX"
+description = "Identifier embedded in mock transaction references."
+
+[[settings_schema]]
+key = "simulate_mode"
+label_vi = "Chế độ mô phỏng thanh toán"
+label_en = "Payment Simulation Mode"
+kind = "select"
+default_value = "approve"
+options = ["approve", "decline"]
+description = "Choose whether simulated charges succeed or decline."

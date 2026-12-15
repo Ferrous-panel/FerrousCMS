@@ -5,6 +5,7 @@ pub mod content;
 pub mod media;
 pub mod menus;
 pub mod openapi;
+pub mod plugins;
 pub mod portfolio;
 pub mod setup;
 pub mod shop;

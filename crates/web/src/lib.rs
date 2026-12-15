@@ -113,15 +113,42 @@ async fn render_home_for_theme(
     let theme_values =
         resolve_effective_values(&loaded.effective_customizer, &saved_vals, preview_overrides);
 
-    let page_title = if installed {
+    let base_title = if installed {
         settings.site_title.clone()
     } else {
         t(locale, "site.not_installed_title").to_string()
     };
-    let page_description = if installed {
+    let base_desc = if installed {
         settings.site_tagline.clone()
     } else {
         t(locale, "site.not_installed_desc").to_string()
+    };
+    let canonical_url = format!("{}/", settings.public_url.trim_end_matches('/'));
+
+    let seo = if installed && preview_overrides.is_none() {
+        ctx.run_seo_meta_filters(
+            ferrous_cms_core::ferrous_cms_plugin_sdk::SeoMetaPayload {
+                title: base_title,
+                description: base_desc,
+                canonical_url: canonical_url.clone(),
+                og_image: String::new(),
+                robots: String::new(),
+                extra_meta: Vec::new(),
+                json_ld: None,
+            },
+            locale.as_str(),
+        )
+        .await
+    } else {
+        ferrous_cms_core::ferrous_cms_plugin_sdk::SeoMetaPayload {
+            title: base_title,
+            description: base_desc,
+            canonical_url: canonical_url.clone(),
+            og_image: String::new(),
+            robots: String::new(),
+            extra_meta: Vec::new(),
+            json_ld: None,
+        }
     };
 
     let render_ctx = json!({
@@ -132,9 +159,12 @@ async fn render_home_for_theme(
         "site_title": settings.site_title,
         "site_tagline": settings.site_tagline,
         "public_url": settings.public_url,
-        "canonical_url": format!("{}/", settings.public_url.trim_end_matches('/')),
-        "page_title": page_title,
-        "page_description": page_description,
+        "canonical_url": seo.canonical_url,
+        "page_title": seo.title,
+        "page_description": seo.description,
+        "seo_robots": seo.robots,
+        "seo_extra_meta": seo.extra_meta,
+        "seo_json_ld": seo.json_ld.as_ref().and_then(|v| serde_json::to_string(v).ok()).map(|s| s.replace("</", "<\\/").replace("<!--", "<\\!--")),
         "og_type": "website",
         "is_preview": false,
         "no_index": preview_overrides.is_some(),
@@ -204,12 +234,12 @@ async fn render_entry_page(
         .unwrap_or_default();
     let theme_values = resolve_effective_values(&loaded.effective_customizer, &saved_vals, None);
 
-    let page_title = if entry.seo.meta_title.trim().is_empty() {
+    let base_title = if entry.seo.meta_title.trim().is_empty() {
         format!("{} — {}", entry.title, settings.site_title)
     } else {
         entry.seo.meta_title.clone()
     };
-    let page_description = if entry.seo.meta_description.trim().is_empty() {
+    let base_desc = if entry.seo.meta_description.trim().is_empty() {
         entry.excerpt.clone()
     } else {
         entry.seo.meta_description.clone()
@@ -226,23 +256,73 @@ async fn render_entry_page(
         entry.seo.canonical_url.clone()
     };
 
+    let seo = ctx
+        .run_seo_meta_filters(
+            ferrous_cms_core::ferrous_cms_plugin_sdk::SeoMetaPayload {
+                title: base_title,
+                description: base_desc,
+                canonical_url,
+                og_image: entry.seo.og_image_url.clone(),
+                robots: String::new(),
+                extra_meta: Vec::new(),
+                json_ld: None,
+            },
+            locale.as_str(),
+        )
+        .await;
+
+    // Hydrate any `plugin_block` blocks via active sandboxed WASM plugins (ammonia-sanitized HTML)
+    let mut rendered_entry = entry.clone();
+    for blk in &mut rendered_entry.blocks {
+        if blk.kind == "plugin_block" {
+            let p_slug = blk
+                .data
+                .get("pluginSlug")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let b_kind = blk
+                .data
+                .get("blockKind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if !p_slug.is_empty() && !b_kind.is_empty() {
+                if let Some(clean_html) = ctx
+                    .render_plugin_block(&p_slug, &b_kind, blk.data.clone(), locale.as_str())
+                    .await
+                {
+                    if let Some(obj) = blk.data.as_object_mut() {
+                        obj.insert(
+                            "renderedHtml".to_string(),
+                            serde_json::Value::String(clean_html),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     let render_ctx = json!({
         "lang": locale.as_str(),
         "site_title": settings.site_title,
         "site_tagline": settings.site_tagline,
         "public_url": settings.public_url,
-        "page_title": page_title,
-        "page_description": page_description,
-        "canonical_url": canonical_url,
+        "page_title": seo.title,
+        "page_description": seo.description,
+        "canonical_url": seo.canonical_url,
+        "seo_robots": seo.robots,
+        "seo_extra_meta": seo.extra_meta,
+        "seo_json_ld": seo.json_ld.as_ref().and_then(|v| serde_json::to_string(v).ok()).map(|s| s.replace("</", "<\\/").replace("<!--", "<\\!--")),
         "og_type": "article",
-        "og_image_url": entry.seo.og_image_url,
+        "og_image_url": seo.og_image,
         "no_index": entry.seo.no_index,
         "is_preview": is_preview,
         "theme_slug": loaded.manifest.slug,
         "theme_name": loaded.manifest.name,
         "theme": theme_values,
         "preview_query": "",
-        "entry": entry,
+        "entry": rendered_entry,
         "header_menu": header_menu,
         "footer_menu": footer_menu,
         "lbl_admin": t(locale, "site.admin_portal"),
@@ -523,9 +603,78 @@ fn serve_admin_asset(path: &str) -> Response {
     resp
 }
 
+async fn handle_plugin_extension_route(
+    State(ctx): State<AppContext>,
+    Path((slug, subpath)): Path<(String, String)>,
+    Query(query): Query<BTreeMap<String, String>>,
+    method: axum::http::Method,
+    headers: axum::http::HeaderMap,
+    body_bytes: axum::body::Bytes,
+) -> Result<Response, ApiError> {
+    if method != axum::http::Method::GET
+        && !ferrous_cms_api::middleware::verify_same_origin(&headers, None)
+    {
+        return Err(ApiError::from(CoreError::Forbidden(
+            "cross-origin plugin extension POST rejected".to_string(),
+        )));
+    }
+    let clean_sub = subpath.trim_start_matches('/');
+    let full_path = format!("/ext/{slug}/{clean_sub}");
+    let body_val = if body_bytes.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_slice(&body_bytes).unwrap_or_else(|_| {
+            serde_json::Value::String(String::from_utf8_lossy(&body_bytes).into_owned())
+        })
+    };
+    let locale = query.get("lang").map(String::as_str).unwrap_or("vi");
+
+    let out = ctx
+        .invoke_plugin_route(
+            &slug,
+            &full_path,
+            method.as_str(),
+            query.clone(),
+            body_val,
+            locale,
+        )
+        .await?;
+
+    let status = out
+        .response
+        .status_code
+        .and_then(|code| StatusCode::from_u16(code).ok())
+        .unwrap_or(if out.response.ok {
+            StatusCode::OK
+        } else {
+            StatusCode::BAD_REQUEST
+        });
+
+    let ct = out
+        .response
+        .content_type
+        .as_deref()
+        .unwrap_or("application/json");
+
+    if ct.starts_with("text/html") {
+        let raw_html = out
+            .response
+            .payload
+            .get("html")
+            .and_then(|v| v.as_str())
+            .or_else(|| out.response.payload.as_str())
+            .unwrap_or("");
+        let clean = ammonia::clean(raw_html);
+        return Ok((status, Html(clean)).into_response());
+    }
+
+    Ok((status, Json(out.response.payload)).into_response())
+}
+
 /// Builds the full production FerrousCMS Axum router combining Theme-driven Public SSR,
 /// Child-theme assets, Live Theme Customizer preview, Media serving, Tokenized Previews,
-/// Embedded Admin UI, REST API v1, health probes, compression, and security headers.
+/// Sandboxed WebAssembly plugin routes, Embedded Admin UI, REST API v1, health probes,
+/// compression, and security headers.
 pub fn build_app_router(ctx: AppContext) -> Router {
     Router::new()
         .route("/", get(get_public_home))
@@ -546,6 +695,11 @@ pub fn build_app_router(ctx: AppContext) -> Router {
         .route(
             "/static/modules.js",
             get(modules_ssr::get_public_modules_js),
+        )
+        // Phase 5 sandboxed WASM plugin extension routes
+        .route(
+            "/ext/{slug}/{*subpath}",
+            get(handle_plugin_extension_route).post(handle_plugin_extension_route),
         )
         .route(
             "/themes/{slug}/assets/{*path}",

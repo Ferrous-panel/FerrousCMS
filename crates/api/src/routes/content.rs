@@ -512,6 +512,17 @@ pub async fn create_entry(
             "entry.published",
             json!({ "id": created.id, "type": created.content_type_slug, "slug": created.slug }),
         );
+        ctx.run_plugin_action_hooks(
+            "action:entry.published",
+            json!({
+                "id": created.id,
+                "type": created.content_type_slug,
+                "slug": created.slug,
+                "title": created.title
+            }),
+            &created.locale,
+        )
+        .await;
     }
 
     Ok((StatusCode::CREATED, Json(created)))
@@ -598,6 +609,17 @@ pub async fn update_entry(
             "entry.published",
             json!({ "id": updated.id, "type": updated.content_type_slug, "slug": updated.slug }),
         );
+        ctx.run_plugin_action_hooks(
+            "action:entry.published",
+            json!({
+                "id": updated.id,
+                "type": updated.content_type_slug,
+                "slug": updated.slug,
+                "title": updated.title
+            }),
+            &updated.locale,
+        )
+        .await;
     }
 
     Ok(Json(updated))

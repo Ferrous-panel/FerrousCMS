@@ -167,6 +167,7 @@ export type BlockKind =
   | 'pricing'
   | 'faq'
   | 'contact_form'
+  | 'plugin_block'
   | 'html';
 
 export interface ContentBlock {
@@ -623,4 +624,105 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
     body: formData,
   });
   return parseJsonOrThrow<T>(res);
+}
+
+// ============================================================================
+// Phase 5: WebAssembly Plugins (Wasmtime Sandbox)
+// ============================================================================
+
+export interface PluginLimits {
+  maxMemoryMb: number;
+  maxExecutionMs: number;
+  maxFuel: number;
+}
+
+export interface PluginContentTypeDef {
+  slug: string;
+  nameVi: string;
+  nameEn: string;
+  description: string;
+}
+
+export interface PluginSettingField {
+  key: string;
+  labelVi: string;
+  labelEn: string;
+  kind: string;
+  defaultValue: string;
+  options: string[];
+  description: string;
+}
+
+export interface PluginPermissions {
+  kvStorage: boolean;
+  routes: string[];
+  hooks: string[];
+  blocks: string[];
+  contentTypes: PluginContentTypeDef[];
+  httpOutbound: string[];
+  fsData: boolean;
+}
+
+export interface PluginManifest {
+  slug: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  apiVersion: number;
+  wasmFile: string;
+  devOnly: boolean;
+  limits: PluginLimits;
+  permissions: PluginPermissions;
+  settingsSchema: PluginSettingField[];
+}
+
+export interface PluginRecord {
+  id: string;
+  slug: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  apiVersion: number;
+  wasmPath: string;
+  wasmSha256: string;
+  manifest: PluginManifest;
+  requestedPermissions: PluginPermissions;
+  approvedPermissions: PluginPermissions;
+  status: string;
+  devOnly: boolean;
+  settings: Record<string, unknown>;
+  lastError: string;
+  installedAt: string;
+  updatedAt: string;
+}
+
+export interface BundledPluginSummary {
+  slug: string;
+  manifest: PluginManifest;
+  wasmSizeBytes: number;
+  wasmSha256: string;
+}
+
+export interface PluginsListResponse {
+  installed: PluginRecord[];
+  bundled: BundledPluginSummary[];
+}
+
+export interface PluginBlockCapability {
+  pluginSlug: string;
+  blockKind: string;
+  pluginName: string;
+}
+
+export interface PluginPaymentGateway {
+  pluginSlug: string;
+  pluginName: string;
+  devOnly: boolean;
+}
+
+export interface PluginCapabilitiesResponse {
+  blocks: PluginBlockCapability[];
+  paymentGateways: PluginPaymentGateway[];
 }

@@ -8,6 +8,7 @@ pub mod i18n;
 pub mod media;
 pub mod models;
 pub mod modules_repo;
+pub mod plugins_repo;
 pub mod repo;
 pub mod security;
 pub mod webhooks;
@@ -16,12 +17,15 @@ pub use ferrous_cms_mod_company;
 pub use ferrous_cms_mod_news;
 pub use ferrous_cms_mod_portfolio;
 pub use ferrous_cms_mod_shop;
+pub use ferrous_cms_plugin_host;
+pub use ferrous_cms_plugin_sdk;
 
 use crate::config::Config;
 use crate::db::DbPool;
 use crate::error::CoreError;
 use crate::models::{HealthStatus, CMS_VERSION};
 use crate::security::RateLimiter;
+use ferrous_cms_plugin_host::PluginRuntime;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -31,6 +35,7 @@ pub struct AppContext {
     pub db: DbPool,
     pub auth_rate_limiter: Arc<RateLimiter>,
     pub public_rate_limiter: Arc<RateLimiter>,
+    pub plugin_runtime: Arc<PluginRuntime>,
     pub started_at: Instant,
 }
 
@@ -38,11 +43,15 @@ impl AppContext {
     pub async fn init(config: Config) -> Result<Self, CoreError> {
         let db = DbPool::connect(&config.database_url, config.max_db_connections).await?;
         db.migrate().await?;
+        let plugin_runtime = PluginRuntime::new().map_err(|e| {
+            CoreError::Internal(format!("failed to init Wasmtime plugin runtime: {e}"))
+        })?;
         Ok(Self {
             config: Arc::new(config),
             db,
             auth_rate_limiter: Arc::new(RateLimiter::new(8, Duration::from_secs(15 * 60), 4096)),
             public_rate_limiter: Arc::new(RateLimiter::new(30, Duration::from_secs(10 * 60), 4096)),
+            plugin_runtime: Arc::new(plugin_runtime),
             started_at: Instant::now(),
         })
     }

@@ -212,6 +212,9 @@ const SHOP_LIST_TPL: &str = r#"{% extends "shell.html" %}
         <select class="fcm-input" name="paymentMethod">
           {% if cod_enabled %}<option value="cod">{% if lang == "en" %}Cash on Delivery (COD){% else %}Thanh toán khi nhận hàng (COD){% endif %}</option>{% endif %}
           {% if vietqr_enabled %}<option value="vietqr">{% if lang == "en" %}VietQR Bank Transfer{% else %}Chuyển khoản VietQR{% endif %}</option>{% endif %}
+          {% for gw in plugin_gateways %}
+            <option value="plugin:{{ gw.slug }}">{{ gw.name }}{% if gw.devOnly %} [DEV ONLY]{% endif %}</option>
+          {% endfor %}
         </select>
         <button type="submit" class="fcm-btn">{% if lang == "en" %}Place Order{% else %}Đặt hàng ngay{% endif %}</button>
       </form>
@@ -872,11 +875,27 @@ pub async fn get_shop_catalog(
         })
         .collect();
 
+    let (_, gateways_raw) = ctx
+        .list_active_plugin_capabilities()
+        .await
+        .unwrap_or_default();
+    let plugin_gateways: Vec<serde_json::Value> = gateways_raw
+        .into_iter()
+        .map(|(slug, name, dev_only)| {
+            json!({
+                "slug": slug,
+                "name": name,
+                "devOnly": dev_only,
+            })
+        })
+        .collect();
+
     if let Some(obj) = base.as_object_mut() {
         obj.insert("products".into(), json!(products_view));
         obj.insert("currency".into(), json!(shop_cfg.currency));
         obj.insert("cod_enabled".into(), json!(shop_cfg.cod_enabled));
         obj.insert("vietqr_enabled".into(), json!(shop_cfg.vietqr_enabled));
+        obj.insert("plugin_gateways".into(), json!(plugin_gateways));
     }
     render_module_page("shop.html", SHOP_LIST_TPL, base)
 }

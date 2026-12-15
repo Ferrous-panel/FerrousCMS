@@ -36,7 +36,7 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 - [x] **Phase 2 — Dynamic Content Types, Drag-and-Drop Block Editor, Revisions/Scheduling/Preview, Media Library (resize + WebP/AVIF), Menus, OpenAPI 3.1, Webhooks & `.tar.zst` Backup/Restore**
 - [x] **Phase 3 — Theme Engine, Child Themes, Safe ZIP Installer, Live Customizer & 4 Built-in Themes (`ferrous-press`, `ferrous-atelier`, `ferrous-foundry`, `ferrous-folio`)**
 - [x] **Phase 4 — Full Site Modules (`news`, `shop` with server-side `i64` money + COD/VietQR, `company`, `portfolio`)**
-- [ ] **Phase 5** — Wasmtime Plugin Sandbox, Permission Approval Flow, `plugin-sdk` & 3 Sample WASM Plugins
+- [x] **Phase 5 — Wasmtime Plugin Sandbox, Permission Approval Flow, `plugin-sdk` & 3 Compiled Sample WASM Plugins (`ferrous-seo`, `ferrous-contact-autoresponder`, `ferrous-dev-payment`)**
 - [ ] **Phase 6** — Ferrous Panel 1-Click Deploy, Dedicated Per-Site Linux User (`fcms_<slug>`), Nginx/FerrousX, Update/Backup/Uninstall Integration
 - [ ] **Phase 7** — Security Hardening Review, Lighthouse/WCAG AA Audit & Final Documentation
 
@@ -112,11 +112,13 @@ ferrous-cms version [--json]
 │   └── modules/                       # Toggleable site modules: news, shop, company, portfolio
 ├── admin-ui/                          # React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (dev/build only)
 ├── themes/                            # 4 built-in themes embedded via rust-embed (press, atelier, foundry, folio)
+├── plugins/                           # 3 sample Rust WASM plugins (`samples/` source + `bundled/` .wasm)
 └── docs/
     ├── architecture.md                # Full architecture & database schema reference
     ├── api-and-webhooks.md            # OpenAPI 3.1, HMAC webhook verification, media & backup guide
     ├── themes-and-customizer.md       # Theme engine, child themes, safe ZIP installer & Live Customizer
-    └── modules-guide.md               # News, Shop (i64 money + COD/VietQR), Company & Portfolio modules
+    ├── modules-guide.md               # News, Shop (i64 money + COD/VietQR), Company & Portfolio modules
+    └── plugin-sdk-guide.md            # Wasmtime sandbox, manifest/ABI v1 & 3 sample WASM plugins
 ```
 
 ---

@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{{ page_title }}</title>
   <meta name="description" content="{{ page_description }}" />
-  {% if is_preview or no_index %}<meta name="robots" content="noindex, nofollow" />{% endif %}
+  {% if is_preview or no_index %}<meta name="robots" content="noindex, nofollow" />{% elif seo_robots %}<meta name="robots" content="{{ seo_robots }}" />{% endif %}
+  {% for tag in seo_extra_meta | default([]) %}<meta name="{{ tag.name }}" content="{{ tag.content }}" />{% endfor %}
   <link rel="canonical" href="{{ canonical_url }}" />
   <link rel="alternate" hreflang="vi" href="{{ public_url }}/?lang=vi" />
   <link rel="alternate" hreflang="en" href="{{ public_url }}/?lang=en" />
@@ -14,6 +15,7 @@
   <meta property="og:description" content="{{ page_description }}" />
   <meta property="og:url" content="{{ canonical_url }}" />
   {% if og_image_url %}<meta property="og:image" content="{{ og_image_url }}" />{% endif %}
+  {% if seo_json_ld %}<script type="application/ld+json">{{ seo_json_ld | safe }}</script>{% endif %}
   <link rel="stylesheet" href="/themes/{{ theme_slug }}/assets/theme.css" />
   <link rel="stylesheet" href="/themes/{{ theme_slug }}/tokens.css{{ preview_query | default('') }}" />
 </head>

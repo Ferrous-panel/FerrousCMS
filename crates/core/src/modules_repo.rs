@@ -1460,12 +1460,23 @@ impl DbPool {
 
         let cfg = self.get_shop_config().await?;
         let pay_method = input.payment_method.trim().to_ascii_lowercase();
+        let is_valid_plugin_payment = pay_method
+            .strip_prefix("plugin:")
+            .map(|slug| {
+                !slug.is_empty()
+                    && slug.len() <= 64
+                    && slug.chars().all(|c| {
+                        c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_')
+                    })
+            })
+            .unwrap_or(false);
         match pay_method.as_str() {
             "cod" if cfg.cod_enabled => {}
             "vietqr" if cfg.vietqr_enabled => {}
+            _ if is_valid_plugin_payment => {}
             _ => {
                 return Err(CoreError::Validation(format!(
-                    "payment method '{pay_method}' is disabled or unsupported (use 'cod' or 'vietqr')"
+                    "payment method '{pay_method}' is disabled or unsupported (use 'cod', 'vietqr', or an active 'plugin:<slug>')"
                 )));
             }
         }
@@ -1893,7 +1904,7 @@ impl DbPool {
         }
         if !matches!(
             ps.as_str(),
-            "unpaid" | "awaiting_transfer" | "paid" | "refunded"
+            "unpaid" | "awaiting_transfer" | "paid" | "failed" | "refunded"
         ) {
             return Err(CoreError::Validation("invalid paymentStatus".to_string()));
         }
@@ -1955,6 +1966,48 @@ impl DbPool {
                     }
                 }
                 tx.commit().await?;
+            }
+        }
+        self.get_order_by_id(order_id)
+            .await?
+            .ok_or_else(|| CoreError::NotFound("order not found".to_string()))
+    }
+
+    pub async fn update_order_payment_outcome(
+        &self,
+        order_id: &str,
+        payment_status: &str,
+        reference: &str,
+    ) -> Result<OrderRecord, CoreError> {
+        let ps = payment_status.trim().to_ascii_lowercase();
+        if !matches!(ps.as_str(), "pending" | "paid" | "failed" | "refunded") {
+            return Err(CoreError::Validation("invalid paymentStatus".to_string()));
+        }
+        let now = Utc::now();
+        let now_str = now.to_rfc3339();
+        let clean_ref: String = reference.trim().chars().take(120).collect();
+        match self {
+            Self::Sqlite(pool) => {
+                sqlx::query(
+                    "UPDATE orders SET payment_status = ?1, vietqr_reference = ?2, updated_at = ?3 WHERE id = ?4",
+                )
+                .bind(&ps)
+                .bind(&clean_ref)
+                .bind(&now_str)
+                .bind(order_id)
+                .execute(pool)
+                .await?;
+            }
+            Self::Postgres(pool) => {
+                sqlx::query(
+                    "UPDATE orders SET payment_status = $1, vietqr_reference = $2, updated_at = $3 WHERE id = $4",
+                )
+                .bind(&ps)
+                .bind(&clean_ref)
+                .bind(now)
+                .bind(order_id)
+                .execute(pool)
+                .await?;
             }
         }
         self.get_order_by_id(order_id)

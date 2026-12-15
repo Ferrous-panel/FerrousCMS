@@ -23,6 +23,10 @@ pub fn api_v1_router() -> Router<AppContext> {
         )
         .layer(DefaultBodyLimit::max(12 * 1024 * 1024));
 
+    let plugin_upload_router = Router::new()
+        .route("/plugins/upload", post(routes::plugins::upload_plugin_zip))
+        .layer(DefaultBodyLimit::max(10 * 1024 * 1024));
+
     let json_router = Router::new()
         .route("/health", get(routes::system::get_health))
         // OpenAPI 3.1 specification & offline strict-CSP docs
@@ -238,9 +242,33 @@ pub fn api_v1_router() -> Router<AppContext> {
             "/backups/{filename}",
             delete(routes::backups::delete_backup),
         )
+        // WebAssembly Plugins (Wasmtime Sandbox + Permission Approval)
+        .route("/plugins", get(routes::plugins::list_plugins))
+        .route(
+            "/plugins/capabilities",
+            get(routes::plugins::get_plugin_capabilities),
+        )
+        .route(
+            "/plugins/install-bundled/{slug}",
+            post(routes::plugins::install_bundled_plugin),
+        )
+        .route(
+            "/plugins/{slug}/approve",
+            post(routes::plugins::approve_plugin),
+        )
+        .route(
+            "/plugins/{slug}/disable",
+            post(routes::plugins::disable_plugin),
+        )
+        .route(
+            "/plugins/{slug}/settings",
+            put(routes::plugins::update_plugin_settings),
+        )
+        .route("/plugins/{slug}", delete(routes::plugins::uninstall_plugin))
         .layer(DefaultBodyLimit::max(1024 * 1024));
 
     json_router
         .merge(media_upload_router)
         .merge(theme_upload_router)
+        .merge(plugin_upload_router)
 }
