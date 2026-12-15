@@ -14,12 +14,14 @@ argon2 = { workspace = true }
 base32 = { workspace = true }
 chacha20poly1305 = { workspace = true }
 chrono = { workspace = true }
+ferrous-cms-extension-spec = { workspace = true }
 ferrous-cms-mod-company = { workspace = true }
 ferrous-cms-mod-news = { workspace = true }
 ferrous-cms-mod-portfolio = { workspace = true }
 ferrous-cms-mod-shop = { workspace = true }
 ferrous-cms-plugin-host = { workspace = true }
 ferrous-cms-plugin-sdk = { workspace = true }
+ferrous-cms-theme = { workspace = true }
 hex = { workspace = true }
 hmac = { workspace = true }
 image = { workspace = true }

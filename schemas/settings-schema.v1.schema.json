@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ferrouscms.dev/schemas/settings-schema.v1.schema.json",
+  "title": "FerrousCMS Declarative Settings & Admin UI Schema v1",
+  "description": "Declarative schema for plugin settings forms, block property inspectors, and zero-JS admin pages.",
+  "type": "object",
+  "properties": {
+    "title": { "type": "string", "maxLength": 120 },
+    "subtitle": { "type": "string", "maxLength": 300 },
+    "components": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/adminComponent" }
+    }
+  },
+  "$defs": {
+    "settingField": {
+      "type": "object",
+      "required": ["key", "label_vi", "label_en"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" },
+        "label_vi": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "label_en": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "kind": {
+          "type": "string",
+          "enum": ["text", "textarea", "number", "boolean", "select", "color", "secret"],
+          "default": "text"
+        },
+        "default_value": { "type": "string", "maxLength": 500, "default": "" },
+        "options": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "maxLength": 100 }
+        },
+        "required": { "type": "boolean", "default": false },
+        "min": { "type": "integer" },
+        "max": { "type": "integer" },
+        "description": { "type": "string", "maxLength": 400 }
+      },
+      "additionalProperties": false
+    },
+    "adminComponent": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "stats_row",
+            "table",
+            "form",
+            "key_value",
+            "alert",
+            "markdown",
+            "action_button",
+            "bars"
+          ]
+        },
+        "id": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 120 },
+        "tone": { "type": "string", "enum": ["info", "success", "warning", "danger"] },
+        "action": { "type": "string", "maxLength": 64 },
+        "text": { "type": "string", "maxLength": 8000 },
+        "columns": { "type": "array", "items": { "type": "string" } },
+        "rows": { "type": "array" },
+        "items": { "type": "array" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/settingField" } },
+        "submitLabel": { "type": "string", "maxLength": 60 }
+      }
+    }
+  }
+}

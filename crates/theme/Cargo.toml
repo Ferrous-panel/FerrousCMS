@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 ammonia = { workspace = true }
+ferrous-cms-extension-spec = { workspace = true }
 minijinja = { workspace = true }
 rust-embed = { workspace = true }
 serde = { workspace = true }

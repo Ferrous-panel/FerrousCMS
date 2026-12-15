@@ -653,22 +653,81 @@ export interface PluginSettingField {
   description: string;
 }
 
+export interface PluginApiRouteDef {
+  path: string;
+  methods: string[];
+  auth: string;
+}
+
+export interface PluginBlockDef {
+  key: string;
+  labelVi: string;
+  labelEn: string;
+  category: string;
+  icon: string;
+  propsSchema: PluginSettingField[];
+}
+
+export interface PluginFieldTypeDef {
+  key: string;
+  labelVi: string;
+  labelEn: string;
+  storageType: string;
+  inputKind: string;
+  options: string[];
+}
+
+export interface PluginAdminPageDef {
+  slug: string;
+  titleVi: string;
+  titleEn: string;
+  icon: string;
+  requiredPermission: string;
+  uiMode: 'schema' | 'sandbox_iframe' | string;
+  iframeEntry: string;
+}
+
+export interface PluginDashboardWidgetDef {
+  key: string;
+  titleVi: string;
+  titleEn: string;
+  size: 'sm' | 'md' | 'lg' | string;
+}
+
+export interface PluginCronJobDef {
+  name: string;
+  intervalSeconds: number;
+  description: string;
+}
+
 export interface PluginPermissions {
   kvStorage: boolean;
   routes: string[];
+  apiRoutes?: PluginApiRouteDef[];
   hooks: string[];
   blocks: string[];
+  blockDefs?: PluginBlockDef[];
   contentTypes: PluginContentTypeDef[];
+  fieldTypes?: PluginFieldTypeDef[];
+  adminPages?: PluginAdminPageDef[];
+  dashboardWidgets?: PluginDashboardWidgetDef[];
+  cronJobs?: PluginCronJobDef[];
   httpOutbound: string[];
   fsData: boolean;
+  adminIframe?: boolean;
 }
 
 export interface PluginManifest {
+  specVersion?: number;
+  id?: string;
   slug: string;
   name: string;
   version: string;
   description: string;
   author: string;
+  homepage?: string;
+  repository?: string;
+  license?: string;
   apiVersion: number;
   wasmFile: string;
   devOnly: boolean;
@@ -679,6 +738,7 @@ export interface PluginManifest {
 
 export interface PluginRecord {
   id: string;
+  extensionId?: string;
   slug: string;
   name: string;
   version: string;
@@ -694,11 +754,20 @@ export interface PluginRecord {
   devOnly: boolean;
   settings: Record<string, unknown>;
   lastError: string;
+  sourceType?: string;
+  sourceRef?: string;
+  signatureStatus?: string;
+  signerKeyId?: string;
+  consecutiveFailures?: number;
+  totalFailures?: number;
+  autoDisabledAt?: string | null;
+  previousVersion?: string;
   installedAt: string;
   updatedAt: string;
 }
 
 export interface BundledPluginSummary {
+  id?: string;
   slug: string;
   manifest: PluginManifest;
   wasmSizeBytes: number;
@@ -714,6 +783,9 @@ export interface PluginBlockCapability {
   pluginSlug: string;
   blockKind: string;
   pluginName: string;
+  labelVi?: string;
+  labelEn?: string;
+  propsSchema?: PluginSettingField[];
 }
 
 export interface PluginPaymentGateway {
@@ -722,7 +794,144 @@ export interface PluginPaymentGateway {
   devOnly: boolean;
 }
 
+export interface PluginShippingProvider {
+  pluginSlug: string;
+  pluginName: string;
+}
+
 export interface PluginCapabilitiesResponse {
   blocks: PluginBlockCapability[];
   paymentGateways: PluginPaymentGateway[];
+  shippingProviders?: PluginShippingProvider[];
+  fieldTypes?: { pluginSlug: string; pluginName: string; def: PluginFieldTypeDef }[];
+  adminPages?: { pluginSlug: string; pluginName: string; page: PluginAdminPageDef }[];
+}
+
+// ============================================================================
+// Extension Ecosystem (Spec v1): Staging Inspect, Trusted Keys, Registries, Rollback
+// ============================================================================
+
+export interface TrustedSigningKeyRecord {
+  id: string;
+  keyId: string;
+  label: string;
+  publicKey: string;
+  addedBy: string | null;
+  createdAt: string;
+}
+
+export interface RegistryReleaseEntry {
+  version: string;
+  cmsCompatibility: string;
+  abiCompatibility: string;
+  downloadUrl: string;
+  sha256: string;
+  signed: boolean;
+  keyId: string;
+  publishedAt: string;
+}
+
+export interface RegistryExtensionEntry {
+  id: string;
+  slug: string;
+  kind: 'theme' | 'plugin';
+  name: string;
+  summary: string;
+  author: string;
+  license: string;
+  homepage: string;
+  previewImage: string;
+  releases: RegistryReleaseEntry[];
+}
+
+export interface RegistryIndex {
+  specVersion: number;
+  registryName: string;
+  description: string;
+  homepage: string;
+  generatedAt: string;
+  extensions: RegistryExtensionEntry[];
+}
+
+export interface ExtensionRegistryRecord {
+  id: string;
+  name: string;
+  url: string;
+  publicKey: string;
+  enabled: boolean;
+  lastSyncedAt: string | null;
+  lastError: string;
+  cachedIndex: RegistryIndex | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExtensionPolicy {
+  requireSignedExtensions: boolean;
+  circuitBreakerThreshold: number;
+}
+
+export interface SignatureVerificationReport {
+  status: 'verified_trusted' | 'verified_untrusted_key' | 'unsigned' | 'invalid';
+  keyId: string;
+  publicKey: string;
+  trustedLabel: string;
+  signedAt: string;
+  checksumsSha256: string;
+  fileCountVerified: number;
+  message: string;
+}
+
+export interface CompatibilityReport {
+  compatible: boolean;
+  cmsCompatible: boolean;
+  abiCompatible: boolean;
+  specCompatible: boolean;
+  issues: string[];
+  warnings: string[];
+}
+
+export interface ExtensionInspectReport {
+  stageId: string;
+  kind: 'theme' | 'plugin';
+  extensionId: string;
+  slug: string;
+  name: string;
+  version: string;
+  author: string;
+  license: string;
+  description: string;
+  homepage: string;
+  repository: string;
+  sourceType: string;
+  sourceRef: string;
+  packageSha256: string;
+  totalUncompressedBytes: number;
+  readmeMd: string;
+  licenseText: string;
+  locales: string[];
+  previewUrls: string[];
+  compatibility: CompatibilityReport;
+  missingDependencies: string[];
+  signature: SignatureVerificationReport;
+  devOnly: boolean;
+  existingVersion: string | null;
+  riskLevel: 'low' | 'medium' | 'high';
+  requestedPermissions: PluginPermissions | null;
+  permissionDiff: string[];
+  requiresUnsignedAck: boolean;
+  blockedBySignedPolicy: boolean;
+}
+
+export interface ExtensionVersionRecord {
+  id: string;
+  kind: 'theme' | 'plugin';
+  slug: string;
+  extensionId: string;
+  version: string;
+  checksumSha256: string;
+  signatureStatus: string;
+  signerKeyId: string;
+  installedAt: string;
+  isCurrent: boolean;
 }

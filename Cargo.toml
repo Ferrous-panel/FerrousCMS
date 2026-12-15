@@ -5,6 +5,7 @@ members = [
     "crates/api",
     "crates/web",
     "crates/theme",
+    "crates/extension-spec",
     "crates/plugin-host",
     "crates/plugin-sdk",
     "crates/cli",
@@ -68,11 +69,14 @@ sha1 = "0.10"
 hmac = "0.12"
 hex = "0.4"
 base32 = "0.5"
+base64 = "0.22"
+ed25519-dalek = { version = "2.1", features = ["rand_core"] }
 chacha20poly1305 = "0.10"
 subtle = "2.6"
 zeroize = { version = "1.8", features = ["derive"] }
 ammonia = "4.0"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+semver = { version = "1.0", features = ["serde"] }
 
 # Media, archives & URLs (Phase 2)
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "avif"] }
@@ -96,6 +100,7 @@ ferrous-cms-core = { path = "crates/core" }
 ferrous-cms-api = { path = "crates/api" }
 ferrous-cms-web = { path = "crates/web" }
 ferrous-cms-theme = { path = "crates/theme" }
+ferrous-cms-extension-spec = { path = "crates/extension-spec" }
 ferrous-cms-plugin-host = { path = "crates/plugin-host" }
 ferrous-cms-plugin-sdk = { path = "crates/plugin-sdk" }
 ferrous-cms-mod-news = { path = "crates/modules/news" }

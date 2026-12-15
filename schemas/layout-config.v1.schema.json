@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ferrouscms.dev/schemas/layout-config.v1.schema.json",
+  "title": "FerrousCMS No-Code Appearance & Layout Export Bundle v1",
+  "description": "Portable JSON bundle for exporting and importing global design tokens, custom CSS, header/footer/page templates, widget areas, and reusable patterns.",
+  "type": "object",
+  "required": ["schemaVersion", "designTokens"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "exportedAt": { "type": "string", "format": "date-time" },
+    "activeTheme": { "type": "string", "maxLength": 64 },
+    "designTokens": {
+      "type": "object",
+      "properties": {
+        "defaultColorMode": { "type": "string", "enum": ["system", "light", "dark"] },
+        "light": { "type": "object", "additionalProperties": { "type": "string" } },
+        "dark": { "type": "object", "additionalProperties": { "type": "string" } },
+        "customCss": { "type": "string", "maxLength": 65536 }
+      }
+    },
+    "themeCustomizer": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": { "type": "string" }
+      }
+    },
+    "templates": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "required": ["scope", "name", "enabled", "blocks"],
+        "properties": {
+          "scope": { "type": "string", "maxLength": 128 },
+          "name": { "type": "string", "maxLength": 120 },
+          "enabled": { "type": "boolean" },
+          "blocks": { "type": "array" }
+        }
+      }
+    },
+    "widgetAreas": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "required": ["areaKey", "blocks"],
+        "properties": {
+          "areaKey": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+          "labelVi": { "type": "string", "maxLength": 80 },
+          "labelEn": { "type": "string", "maxLength": 80 },
+          "blocks": { "type": "array" }
+        }
+      }
+    },
+    "patterns": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "required": ["slug", "name", "blocks"],
+        "properties": {
+          "slug": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" },
+          "name": { "type": "string", "maxLength": 120 },
+          "category": { "type": "string", "maxLength": 48 },
+          "description": { "type": "string", "maxLength": 300 },
+          "isSynced": { "type": "boolean", "default": false },
+          "blocks": { "type": "array" }
+        }
+      }
+    }
+  }
+}

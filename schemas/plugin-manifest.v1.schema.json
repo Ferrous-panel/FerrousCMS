@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ferrouscms.dev/schemas/plugin-manifest.v1.schema.json",
+  "title": "FerrousCMS Plugin Manifest (Extension Spec v1 / ABI v1)",
+  "description": "Schema for plugin.toml in FerrousCMS Extension Spec v1 WebAssembly plugins (backward compatible with ABI v1 manifests).",
+  "type": "object",
+  "required": ["name", "version", "api_version", "wasm_file"],
+  "anyOf": [
+    { "required": ["id"] },
+    { "required": ["slug"] }
+  ],
+  "properties": {
+    "spec_version": { "type": "integer", "const": 1, "default": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,31}\\.[a-z0-9][a-z0-9_-]{1,47}$",
+      "maxLength": 80
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-]{1,64}$",
+      "maxLength": 64
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+    },
+    "description": { "type": "string", "maxLength": 600 },
+    "author": { "type": "string", "maxLength": 120 },
+    "homepage": { "type": "string", "format": "uri", "maxLength": 256 },
+    "repository": { "type": "string", "format": "uri", "maxLength": 256 },
+    "license": { "type": "string", "maxLength": 64 },
+    "api_version": { "type": "integer", "const": 1 },
+    "wasm_file": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,115}\\.wasm$" },
+    "dev_only": { "type": "boolean", "default": false },
+    "preview_images": {
+      "type": "array",
+      "maxItems": 6,
+      "items": { "type": "string", "maxLength": 160 }
+    },
+    "locales": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$" }
+    },
+    "compatibility": {
+      "type": "object",
+      "properties": {
+        "spec": { "type": "integer", "const": 1, "default": 1 },
+        "cms": { "type": "string" },
+        "abi": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "dependencies": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,31}\\.[a-z0-9][a-z0-9_-]{1,47}$" },
+          "version": { "type": "string" },
+          "optional": { "type": "boolean", "default": false }
+        },
+        "additionalProperties": false
+      }
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "max_memory_mb": { "type": "integer", "minimum": 1, "maximum": 64, "default": 16 },
+        "max_execution_ms": { "type": "integer", "minimum": 10, "maximum": 2000, "default": 250 },
+        "max_fuel": { "type": "integer", "minimum": 10000, "maximum": 50000000, "default": 5000000 }
+      },
+      "additionalProperties": false
+    },
+    "permissions": {
+      "type": "object",
+      "properties": {
+        "kv_storage": { "type": "boolean", "default": false },
+        "fs_data": { "type": "boolean", "default": false },
+        "admin_iframe": { "type": "boolean", "default": false },
+        "routes": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "maxLength": 160 }
+        },
+        "api_routes": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["path"],
+            "properties": {
+              "path": { "type": "string", "maxLength": 160 },
+              "methods": {
+                "type": "array",
+                "items": { "type": "string", "enum": ["GET", "POST", "PUT", "DELETE"] }
+              },
+              "auth": { "type": "string", "default": "authenticated" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "hooks": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string" }
+        },
+        "blocks": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "pattern": "^[a-z0-9_-]{1,48}$" }
+        },
+        "block_defs": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["key"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z0-9_-]{1,48}$" },
+              "label_vi": { "type": "string", "maxLength": 80 },
+              "label_en": { "type": "string", "maxLength": 80 },
+              "category": { "type": "string", "maxLength": 32 },
+              "icon": { "type": "string", "maxLength": 32 },
+              "props_schema": { "type": "array", "items": { "$ref": "settings-schema.v1.schema.json#/$defs/settingField" } }
+            },
+            "additionalProperties": false
+          }
+        },
+        "content_types": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": ["slug", "name_vi", "name_en"],
+            "properties": {
+              "slug": { "type": "string", "pattern": "^[a-z0-9_-]{1,48}$" },
+              "name_vi": { "type": "string", "maxLength": 80 },
+              "name_en": { "type": "string", "maxLength": 80 },
+              "description": { "type": "string", "maxLength": 300 },
+              "fields": { "type": "array" }
+            }
+          }
+        },
+        "field_types": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": ["key", "label_vi", "label_en"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+              "label_vi": { "type": "string", "maxLength": 80 },
+              "label_en": { "type": "string", "maxLength": 80 },
+              "storage_type": { "type": "string", "enum": ["string", "number", "json"], "default": "string" },
+              "input_kind": { "type": "string", "enum": ["text", "textarea", "select", "number", "json"], "default": "text" },
+              "options": { "type": "array", "items": { "type": "string" } }
+            },
+            "additionalProperties": false
+          }
+        },
+        "admin_pages": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": ["slug", "title_vi", "title_en"],
+            "properties": {
+              "slug": { "type": "string", "pattern": "^[a-z0-9_-]{1,48}$" },
+              "title_vi": { "type": "string", "maxLength": 80 },
+              "title_en": { "type": "string", "maxLength": 80 },
+              "icon": { "type": "string", "maxLength": 32 },
+              "required_permission": { "type": "string", "maxLength": 64, "default": "plugins.manage" },
+              "ui_mode": { "type": "string", "enum": ["schema", "sandbox_iframe"], "default": "schema" },
+              "iframe_entry": { "type": "string", "maxLength": 120 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "dashboard_widgets": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["key", "title_vi", "title_en"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z0-9_-]{1,48}$" },
+              "title_vi": { "type": "string", "maxLength": 80 },
+              "title_en": { "type": "string", "maxLength": 80 },
+              "size": { "type": "string", "enum": ["sm", "md", "lg"], "default": "md" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "cron_jobs": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["name", "interval_seconds"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9_-]{1,48}$" },
+              "interval_seconds": { "type": "integer", "minimum": 60, "maximum": 86400 },
+              "description": { "type": "string", "maxLength": 200 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "http_outbound": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "maxLength": 200 }
+        }
+      }
+    },
+    "settings_schema": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "settings-schema.v1.schema.json#/$defs/settingField" }
+    },
+    "integrity": {
+      "type": "object",
+      "properties": {
+        "algorithm": { "type": "string", "const": "sha256", "default": "sha256" },
+        "checksums_file": { "type": "string", "default": "CHECKSUMS.sha256" },
+        "files": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "signature": {
+      "type": "object",
+      "required": ["algorithm", "key_id", "public_key", "sig"],
+      "properties": {
+        "algorithm": { "type": "string", "const": "ed25519" },
+        "key_id": { "type": "string", "maxLength": 80 },
+        "public_key": { "type": "string", "minLength": 40, "maxLength": 128 },
+        "signed_at": { "type": "string", "format": "date-time" },
+        "sig": { "type": "string", "minLength": 80, "maxLength": 200 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

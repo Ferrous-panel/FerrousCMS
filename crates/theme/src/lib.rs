@@ -1,8 +1,19 @@
+use ferrous_cms_extension_spec::crypto::{
+    verify_package_integrity, IntegritySpec, SignatureBlock, SignatureStatus,
+    SignatureVerificationReport, TrustedSigningKey,
+};
+use ferrous_cms_extension_spec::zip_guard::{
+    extract_and_validate_spec_docs, extract_zip_safely, theme_zip_limits,
+};
+use ferrous_cms_extension_spec::{
+    evaluate_compatibility, parse_semver_req, resolve_id_and_slug, validate_dependencies_syntax,
+    validate_optional_info_url, validate_semver, CompatibilityReport, CompatibilitySpec,
+    DependencySpec, ExtensionKind, SpecError, EXTENSION_SPEC_VERSION,
+};
 use minijinja::{AutoEscape, Environment, Value};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
-use std::io::{Cursor, Read as _};
 use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
@@ -19,13 +30,8 @@ pub const BUILTIN_THEME_SLUGS: &[&str] = &[
 
 pub const MAX_THEME_ZIP_BYTES: usize = 10 * 1024 * 1024; // 10 MiB compressed
 pub const MAX_THEME_UNCOMPRESSED_BYTES: u64 = 25 * 1024 * 1024; // 25 MiB uncompressed
-pub const MAX_THEME_ZIP_ENTRIES: usize = 200;
+pub const MAX_THEME_ZIP_ENTRIES: usize = 250;
 const MAX_INHERITANCE_DEPTH: usize = 3;
-
-const ALLOWED_ZIP_EXTENSIONS: &[&str] = &[
-    "toml", "html", "htm", "css", "js", "json", "svg", "png", "jpg", "jpeg", "webp", "avif",
-    "woff2", "md", "txt",
-];
 
 const ALLOWED_ASSET_EXTENSIONS: &[&str] = &[
     "css", "js", "svg", "png", "jpg", "jpeg", "webp", "avif", "woff2",
@@ -51,17 +57,39 @@ pub enum ThemeError {
     Io(String),
 }
 
+impl From<SpecError> for ThemeError {
+    fn from(value: SpecError) -> Self {
+        match value {
+            SpecError::InvalidManifest(m) | SpecError::Incompatible(m) => Self::InvalidManifest(m),
+            SpecError::InvalidPackage(m) => Self::Validation(m),
+            SpecError::Security(m) | SpecError::Integrity(m) | SpecError::Crypto(m) => {
+                Self::Security(m)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemeSupports {
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", alias = "dark_mode")]
     pub dark_mode: bool,
     #[serde(default)]
     pub modules: Vec<String>,
+    #[serde(default = "default_true", alias = "page_builder")]
+    pub page_builder: bool,
+    #[serde(default = "default_true", alias = "header_footer_builder")]
+    pub header_footer_builder: bool,
+    #[serde(default = "default_true", alias = "multi_level_menu")]
+    pub multi_level_menu: bool,
 }
 
 const fn default_true() -> bool {
     true
+}
+
+const fn default_spec_version() -> u32 {
+    EXTENSION_SPEC_VERSION
 }
 
 impl Default for ThemeSupports {
@@ -69,8 +97,23 @@ impl Default for ThemeSupports {
         Self {
             dark_mode: true,
             modules: Vec::new(),
+            page_builder: true,
+            header_footer_builder: true,
+            multi_level_menu: true,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeWidgetAreaDef {
+    pub key: String,
+    #[serde(default, alias = "label_vi")]
+    pub label_vi: String,
+    #[serde(default, alias = "label_en")]
+    pub label_en: String,
+    #[serde(default)]
+    pub description: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +156,11 @@ fn default_section() -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeManifest {
+    #[serde(default = "default_spec_version")]
+    pub spec_version: u32,
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
     pub slug: String,
     pub name: String,
     pub version: String,
@@ -120,7 +168,13 @@ pub struct ThemeManifest {
     #[serde(default)]
     pub parent: String,
     #[serde(default)]
+    pub parent_version: String,
+    #[serde(default)]
     pub author: String,
+    #[serde(default)]
+    pub homepage: String,
+    #[serde(default)]
+    pub repository: String,
     #[serde(default)]
     pub license: String,
     #[serde(default)]
@@ -130,25 +184,47 @@ pub struct ThemeManifest {
     #[serde(default)]
     pub preview_palette: Vec<String>,
     #[serde(default)]
+    pub preview_images: Vec<String>,
+    #[serde(default)]
+    pub locales: Vec<String>,
+    #[serde(default)]
+    pub compatibility: CompatibilitySpec,
+    #[serde(default)]
+    pub dependencies: Vec<DependencySpec>,
+    #[serde(default)]
     pub supports: ThemeSupports,
     #[serde(default)]
+    pub widget_areas: Vec<ThemeWidgetAreaDef>,
+    #[serde(default)]
     pub customizer: Vec<CustomizerField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integrity: Option<IntegritySpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<SignatureBlock>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemeSummary {
+    pub id: String,
+    pub spec_version: u32,
     pub slug: String,
     pub name: String,
     pub version: String,
     pub category: String,
     pub parent: String,
     pub author: String,
+    pub homepage: String,
+    pub repository: String,
     pub license: String,
     pub description_vi: String,
     pub description_en: String,
     pub preview_palette: Vec<String>,
+    pub preview_images: Vec<String>,
+    pub locales: Vec<String>,
+    pub compatibility: CompatibilitySpec,
     pub supports: ThemeSupports,
+    pub widget_areas: Vec<ThemeWidgetAreaDef>,
     pub is_builtin: bool,
     pub inheritance_chain: Vec<String>,
     pub customizer: Vec<CustomizerFieldDto>,
@@ -201,17 +277,25 @@ pub struct LoadedTheme {
 impl LoadedTheme {
     pub fn to_summary(&self) -> ThemeSummary {
         ThemeSummary {
+            id: self.manifest.id.clone(),
+            spec_version: self.manifest.spec_version,
             slug: self.manifest.slug.clone(),
             name: self.manifest.name.clone(),
             version: self.manifest.version.clone(),
             category: self.manifest.category.clone(),
             parent: self.manifest.parent.clone(),
             author: self.manifest.author.clone(),
+            homepage: self.manifest.homepage.clone(),
+            repository: self.manifest.repository.clone(),
             license: self.manifest.license.clone(),
             description_vi: self.manifest.description_vi.clone(),
             description_en: self.manifest.description_en.clone(),
             preview_palette: self.manifest.preview_palette.clone(),
+            preview_images: self.manifest.preview_images.clone(),
+            locales: self.manifest.locales.clone(),
+            compatibility: self.manifest.compatibility.clone(),
             supports: self.manifest.supports.clone(),
+            widget_areas: self.manifest.widget_areas.clone(),
             is_builtin: self.is_builtin,
             inheritance_chain: self.inheritance_chain.clone(),
             customizer: self
@@ -221,6 +305,21 @@ impl LoadedTheme {
                 .collect(),
         }
     }
+}
+
+/// Complete inspection report produced BEFORE writing any theme files to disk.
+#[derive(Debug, Clone)]
+pub struct InspectedThemePackage {
+    pub manifest: ThemeManifest,
+    pub files: BTreeMap<String, Vec<u8>>,
+    pub readme_md: String,
+    pub license_text: String,
+    pub locales: BTreeMap<String, serde_json::Value>,
+    pub preview_files: BTreeMap<String, Vec<u8>>,
+    pub inheritance_chain: Vec<String>,
+    pub compatibility: CompatibilityReport,
+    pub signature: SignatureVerificationReport,
+    pub total_uncompressed_bytes: u64,
 }
 
 pub fn validate_theme_slug(slug: &str) -> Result<String, ThemeError> {
@@ -268,21 +367,41 @@ pub fn build_sandboxed_env<'a>() -> Environment<'a> {
     env
 }
 
-/// Parses and validates a `theme.toml` manifest (including customizer field definitions).
+/// Parses and validates a `theme.toml` manifest (Spec v1 + backward-compatible v0 built-in manifests).
 pub fn parse_theme_manifest(raw_toml: &str) -> Result<ThemeManifest, ThemeError> {
     let mut manifest: ThemeManifest =
         toml::from_str(raw_toml).map_err(|e| ThemeError::InvalidManifest(e.to_string()))?;
-    manifest.slug = validate_theme_slug(&manifest.slug)?;
+
+    let default_ns = if is_builtin_theme(manifest.slug.trim()) {
+        "ferrous"
+    } else {
+        "legacy"
+    };
+    let (canonical_id, slug) = resolve_id_and_slug(&manifest.id, &manifest.slug, default_ns)?;
+    manifest.id = canonical_id;
+    manifest.slug = slug;
+
     if manifest.name.trim().is_empty() || manifest.name.len() > 80 {
         return Err(ThemeError::InvalidManifest(
             "theme name must be 1..=80 characters".to_string(),
         ));
     }
-    if manifest.version.trim().is_empty() || manifest.version.len() > 32 {
-        return Err(ThemeError::InvalidManifest(
-            "theme version must be 1..=32 characters".to_string(),
-        ));
+    validate_semver(&manifest.version)?;
+    if !matches!(
+        manifest.category.trim().to_ascii_lowercase().as_str(),
+        "news" | "shop" | "company" | "portfolio" | "blog" | "multipurpose"
+    ) {
+        return Err(ThemeError::InvalidManifest(format!(
+            "unsupported theme category '{}'",
+            manifest.category
+        )));
     }
+    manifest.category = manifest.category.trim().to_ascii_lowercase();
+
+    validate_optional_info_url(&manifest.homepage, "homepage")?;
+    validate_optional_info_url(&manifest.repository, "repository")?;
+    validate_dependencies_syntax(&manifest.dependencies)?;
+
     if !manifest.parent.trim().is_empty() {
         manifest.parent = validate_theme_slug(&manifest.parent)?;
         if manifest.parent == manifest.slug {
@@ -291,6 +410,29 @@ pub fn parse_theme_manifest(raw_toml: &str) -> Result<ThemeManifest, ThemeError>
             ));
         }
     }
+    if !manifest.parent_version.trim().is_empty() {
+        parse_semver_req(&manifest.parent_version)?;
+    }
+    if manifest.widget_areas.len() > 16 {
+        return Err(ThemeError::InvalidManifest(
+            "theme may declare at most 16 widget_areas".to_string(),
+        ));
+    }
+    for area in &manifest.widget_areas {
+        if area.key.trim().is_empty()
+            || area.key.len() > 48
+            || !area
+                .key
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        {
+            return Err(ThemeError::InvalidManifest(format!(
+                "invalid widget area key '{}'; use [a-z0-9_]",
+                area.key
+            )));
+        }
+    }
+
     for field in &manifest.customizer {
         if field.key.trim().is_empty()
             || field.key.len() > 48
@@ -762,141 +904,18 @@ pub fn render_theme_template(
     render_sandboxed(&env, template_name, ctx)
 }
 
-/// Safely validates and installs a theme or child theme from a `.zip` archive into `<data_dir>/themes/<slug>/`.
-/// Enforces anti-zip-slip, anti-symlink, anti-zip-bomb, extension allowlist, manifest validation,
-/// parent existence check, and MiniJinja template compile check before writing to disk.
-pub fn install_theme_zip(data_dir: &Path, raw_zip: &[u8]) -> Result<ThemeSummary, ThemeError> {
-    if raw_zip.is_empty() {
-        return Err(ThemeError::Validation(
-            "uploaded ZIP file is empty".to_string(),
-        ));
-    }
-    if raw_zip.len() > MAX_THEME_ZIP_BYTES {
-        return Err(ThemeError::Validation(format!(
-            "theme ZIP exceeds maximum size of {} MiB",
-            MAX_THEME_ZIP_BYTES / (1024 * 1024)
-        )));
-    }
-
-    let mut archive = zip::ZipArchive::new(Cursor::new(raw_zip))
-        .map_err(|e| ThemeError::Validation(format!("invalid ZIP archive: {e}")))?;
-
-    if archive.len() > MAX_THEME_ZIP_ENTRIES {
-        return Err(ThemeError::Security(format!(
-            "theme ZIP exceeds maximum entry limit of {MAX_THEME_ZIP_ENTRIES}"
-        )));
-    }
-
-    let mut raw_entries: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut total_uncompressed = 0_u64;
-
-    for i in 0..archive.len() {
-        let mut entry = archive
-            .by_index(i)
-            .map_err(|e| ThemeError::Validation(format!("read ZIP entry failed: {e}")))?;
-
-        // Reject Unix symlinks (mode S_IFLNK = 0o120000)
-        if let Some(mode) = entry.unix_mode() {
-            if (mode & 0o170000) == 0o120000 {
-                return Err(ThemeError::Security(
-                    "symlinks inside theme ZIP archives are forbidden".to_string(),
-                ));
-            }
-        }
-
-        let name = entry.name().to_string();
-        if name.contains('\\') || name.starts_with('/') || name.contains('\0') {
-            return Err(ThemeError::Security(format!(
-                "unsafe path '{name}' in theme ZIP rejected"
-            )));
-        }
-        let path_obj = Path::new(&name);
-        for comp in path_obj.components() {
-            match comp {
-                Component::Normal(_) | Component::CurDir => {}
-                _ => {
-                    return Err(ThemeError::Security(format!(
-                        "path traversal '{name}' in theme ZIP rejected (zip-slip blocked)"
-                    )));
-                }
-            }
-        }
-
-        if entry.is_dir() {
-            continue;
-        }
-
-        // Ignore macOS metadata folders cleanly
-        if name.starts_with("__MACOSX/") || name.ends_with(".DS_Store") {
-            continue;
-        }
-
-        let ext = path_obj
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(str::to_ascii_lowercase)
-            .unwrap_or_default();
-        if !ALLOWED_ZIP_EXTENSIONS.contains(&ext.as_str()) {
-            return Err(ThemeError::Security(format!(
-                "disallowed file type '.{ext}' ('{name}') in theme ZIP"
-            )));
-        }
-
-        // Stream-read with hard byte cap (never trust ZIP header's claimed uncompressed size!)
-        let mut buf = Vec::new();
-        let remaining = MAX_THEME_UNCOMPRESSED_BYTES.saturating_sub(total_uncompressed);
-        let mut limited = (&mut entry).take(remaining.saturating_add(1));
-        limited
-            .read_to_end(&mut buf)
-            .map_err(|e| ThemeError::Validation(format!("decompress ZIP entry '{name}': {e}")))?;
-        let actual_len = u64::try_from(buf.len()).unwrap_or(u64::MAX);
-        total_uncompressed = total_uncompressed.saturating_add(actual_len);
-        if total_uncompressed > MAX_THEME_UNCOMPRESSED_BYTES {
-            return Err(ThemeError::Security(
-                "theme ZIP uncompressed content exceeds 25 MiB limit (zip-bomb blocked)"
-                    .to_string(),
-            ));
-        }
-
-        raw_entries.push((name, buf));
-    }
-
-    if raw_entries.is_empty() {
-        return Err(ThemeError::Validation(
-            "theme ZIP archive contains no files".to_string(),
-        ));
-    }
-
-    // Normalize optional single top-level directory wrapper (e.g. `my-child/theme.toml` -> `theme.toml`)
-    let strip_prefix: Option<String> = if raw_entries.iter().any(|(n, _)| n == "theme.toml") {
-        None
-    } else {
-        let first_seg = raw_entries
-            .first()
-            .and_then(|(n, _)| n.split('/').next())
-            .map(ToString::to_string);
-        match first_seg {
-            Some(ref seg)
-                if raw_entries
-                    .iter()
-                    .all(|(n, _)| n.starts_with(&format!("{seg}/"))) =>
-            {
-                Some(format!("{seg}/"))
-            }
-            _ => None,
-        }
-    };
-
-    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    for (name, bytes) in raw_entries {
-        let rel = match &strip_prefix {
-            Some(pfx) => name.strip_prefix(pfx).unwrap_or(&name).to_string(),
-            None => name,
-        };
-        if !rel.is_empty() {
-            files.insert(rel, bytes);
-        }
-    }
+/// Inspects and validates a theme `.zip` package WITHOUT touching disk:
+/// enforces anti-zip-slip, anti-symlink, anti-zip-bomb (stream + compression ratio), extension
+/// allowlist, Spec v1 manifest & SemVer compatibility, parent inheritance & dry-compile in
+/// sandboxed MiniJinja, locales/preview extraction, and Ed25519 signature verification.
+pub fn inspect_theme_zip(
+    data_dir: &Path,
+    raw_zip: &[u8],
+    current_cms_version: &str,
+    trusted_keys: &[TrustedSigningKey],
+) -> Result<InspectedThemePackage, ThemeError> {
+    let extracted = extract_zip_safely(raw_zip, "theme.toml", &theme_zip_limits())?;
+    let files = extracted.files;
 
     let manifest_bytes = files.get("theme.toml").ok_or_else(|| {
         ThemeError::InvalidManifest("theme ZIP is missing theme.toml".to_string())
@@ -912,8 +931,34 @@ pub fn install_theme_zip(data_dir: &Path, raw_zip: &[u8]) -> Result<ThemeSummary
         )));
     }
 
-    // Verify parent exists if this is a child theme, and check templates compile cleanly!
+    let docs = extract_and_validate_spec_docs(&files, &manifest.preview_images)?;
+    let signature = verify_package_integrity(
+        ExtensionKind::Theme,
+        &manifest.id,
+        &manifest.version,
+        &files,
+        manifest.integrity.as_ref(),
+        manifest.signature.as_ref(),
+        trusted_keys,
+    );
+    if signature.status == SignatureStatus::Invalid {
+        return Err(ThemeError::Security(format!(
+            "theme integrity/signature verification failed: {}",
+            signature.message
+        )));
+    }
+
+    let mut compatibility = evaluate_compatibility(
+        ExtensionKind::Theme,
+        manifest.spec_version,
+        &manifest.compatibility,
+        None,
+        current_cms_version,
+    );
+
+    // Verify parent exists (and optional parent_version range) if this is a child theme
     let mut test_templates = BTreeMap::new();
+    let mut inheritance_chain = vec![manifest.slug.clone()];
     if !manifest.parent.is_empty() {
         let parent_loaded = load_theme(data_dir, &manifest.parent).map_err(|_| {
             ThemeError::InvalidManifest(format!(
@@ -926,6 +971,19 @@ pub fn install_theme_zip(data_dir: &Path, raw_zip: &[u8]) -> Result<ThemeSummary
                 "parent theme inheritance chain too deep".to_string(),
             ));
         }
+        if !manifest.parent_version.trim().is_empty() {
+            let req = parse_semver_req(&manifest.parent_version)?;
+            if let Ok(pv) = validate_semver(&parent_loaded.manifest.version) {
+                if !req.matches(&pv) {
+                    compatibility.compatible = false;
+                    compatibility.issues.push(format!(
+                        "parent theme '{}' version {} does not satisfy required range '{}'",
+                        manifest.parent, parent_loaded.manifest.version, manifest.parent_version
+                    ));
+                }
+            }
+        }
+        inheritance_chain.extend(parent_loaded.inheritance_chain);
         test_templates = parent_loaded.templates;
     }
 
@@ -958,17 +1016,50 @@ pub fn install_theme_zip(data_dir: &Path, raw_zip: &[u8]) -> Result<ThemeSummary
             })?;
     }
 
-    // Stage and atomically place into `<data_dir>/themes/<slug>`
+    Ok(InspectedThemePackage {
+        manifest,
+        files,
+        readme_md: docs.readme_md,
+        license_text: docs.license_text,
+        locales: docs.locales,
+        preview_files: docs.preview_files,
+        inheritance_chain,
+        compatibility,
+        signature,
+        total_uncompressed_bytes: extracted.total_uncompressed_bytes,
+    })
+}
+
+/// Atomically installs a previously inspected theme package into `<data_dir>/themes/<slug>/`.
+/// If `snapshot_prev_to` is provided and an older version already exists, moves/copies the old
+/// version there first for instant rollback.
+pub fn commit_inspected_theme(
+    data_dir: &Path,
+    inspected: &InspectedThemePackage,
+    snapshot_prev_to: Option<&Path>,
+) -> Result<ThemeSummary, ThemeError> {
+    if inspected.signature.status == SignatureStatus::Invalid {
+        return Err(ThemeError::Security(
+            "refusing to commit theme with invalid signature".to_string(),
+        ));
+    }
+    if is_builtin_theme(&inspected.manifest.slug) {
+        return Err(ThemeError::Security(format!(
+            "cannot overwrite built-in system theme '{}'",
+            inspected.manifest.slug
+        )));
+    }
+
     let root = themes_dir(data_dir);
     std::fs::create_dir_all(&root).map_err(|e| ThemeError::Io(e.to_string()))?;
-    let target_dir = root.join(&manifest.slug);
-    let stage_dir = root.join(format!(".staging-{}", manifest.slug));
+    let target_dir = root.join(&inspected.manifest.slug);
+    let stage_dir = root.join(format!(".staging-{}", inspected.manifest.slug));
     if stage_dir.exists() {
         let _ = std::fs::remove_dir_all(&stage_dir);
     }
     std::fs::create_dir_all(&stage_dir).map_err(|e| ThemeError::Io(e.to_string()))?;
 
-    for (rel, bytes) in &files {
+    for (rel, bytes) in &inspected.files {
         let dst = stage_dir.join(rel);
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent).map_err(|e| ThemeError::Io(e.to_string()))?;
@@ -977,12 +1068,70 @@ pub fn install_theme_zip(data_dir: &Path, raw_zip: &[u8]) -> Result<ThemeSummary
     }
 
     if target_dir.exists() {
-        std::fs::remove_dir_all(&target_dir).map_err(|e| ThemeError::Io(e.to_string()))?;
+        if let Some(snap_dir) = snapshot_prev_to {
+            if let Some(p) = snap_dir.parent() {
+                std::fs::create_dir_all(p).map_err(|e| ThemeError::Io(e.to_string()))?;
+            }
+            if snap_dir.exists() {
+                let _ = std::fs::remove_dir_all(snap_dir);
+            }
+            std::fs::rename(&target_dir, snap_dir).map_err(|e| ThemeError::Io(e.to_string()))?;
+        } else {
+            std::fs::remove_dir_all(&target_dir).map_err(|e| ThemeError::Io(e.to_string()))?;
+        }
     }
     std::fs::rename(&stage_dir, &target_dir).map_err(|e| ThemeError::Io(e.to_string()))?;
 
-    let installed = load_theme(data_dir, &manifest.slug)?;
+    let installed = load_theme(data_dir, &inspected.manifest.slug)?;
     Ok(installed.to_summary())
+}
+
+/// Safely validates and installs a theme or child theme from a `.zip` archive into `<data_dir>/themes/<slug>/`.
+/// Preserves direct ZIP installation compatibility while enforcing full Spec v1 ZIP & integrity guards.
+pub fn install_theme_zip(data_dir: &Path, raw_zip: &[u8]) -> Result<ThemeSummary, ThemeError> {
+    let inspected = inspect_theme_zip(data_dir, raw_zip, env!("CARGO_PKG_VERSION"), &[])?;
+    commit_inspected_theme(data_dir, &inspected, None)
+}
+
+/// Loads optional `locales/<locale>.json` strings from a custom or built-in theme (walking parent chain).
+pub fn resolve_theme_locale(
+    data_dir: &Path,
+    slug: &str,
+    locale: &str,
+) -> BTreeMap<String, serde_json::Value> {
+    let mut merged = BTreeMap::new();
+    let Ok(loaded) = load_theme(data_dir, slug) else {
+        return merged;
+    };
+    let clean_loc: String = locale
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic() || *c == '-')
+        .take(8)
+        .collect();
+    if clean_loc.is_empty() {
+        return merged;
+    }
+    for ancestor in loaded.inheritance_chain.iter().rev() {
+        let bytes = if is_builtin_theme(ancestor) {
+            BuiltinThemes::get(&format!("{ancestor}/locales/{clean_loc}.json"))
+                .map(|f| f.data.into_owned())
+        } else {
+            let path = themes_dir(data_dir)
+                .join(ancestor)
+                .join("locales")
+                .join(format!("{clean_loc}.json"));
+            std::fs::read(path).ok()
+        };
+        if let Some(raw) = bytes {
+            if let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(&raw) {
+                for (k, v) in map {
+                    merged.insert(k, v);
+                }
+            }
+        }
+    }
+    merged
 }
 
 /// Uninstalls a custom theme from `<data_dir>/themes/<slug>/` (refuses built-in themes).
@@ -1004,7 +1153,7 @@ pub fn delete_custom_theme(data_dir: &Path, slug: &str) -> Result<(), ThemeError
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write as _;
+    use std::io::{Cursor, Write as _};
     use zip::write::SimpleFileOptions;
 
     fn make_zip(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, ThemeError> {
@@ -1174,6 +1323,111 @@ parent = "ferrous-press"
 
         delete_custom_theme(&dir, "press-child")?;
         assert!(load_theme(&dir, "press-child").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn spec_v1_signed_theme_inspect_commit_and_tamper_rejection() -> Result<(), ThemeError> {
+        use ferrous_cms_extension_spec::crypto::{
+            generate_ed25519_keypair, sign_package_files, CHECKSUMS_FILENAME, SIGNATURE_FILENAME,
+        };
+
+        let dir = std::env::temp_dir().join("fcms-theme-unit-specv1");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| ThemeError::Io(e.to_string()))?;
+
+        let kp = generate_ed25519_keypair();
+        let toml = r#"
+spec_version = 1
+id = "studio.nordic-sample"
+name = "Nordic Sample"
+version = "1.0.0"
+category = "news"
+parent = "ferrous-press"
+author = "Studio Nordic"
+license = "MIT"
+locales = ["vi", "en"]
+
+[compatibility]
+cms = ">=0.1.0, <1.0.0"
+
+[[widget_areas]]
+key = "sidebar_primary"
+label_vi = "Thanh bên"
+label_en = "Sidebar"
+"#;
+        let home_html =
+            b"{% extends \"base.html\" %}{% block content %}<h1>Nordic</h1>{% endblock %}";
+        let vi_json = r#"{"read_more": "Đọc tiếp"}"#.as_bytes();
+        let readme = b"# Nordic Sample Theme\n";
+        let license = b"MIT License\n";
+
+        let mut files = BTreeMap::new();
+        files.insert("theme.toml".to_string(), toml.as_bytes().to_vec());
+        files.insert("templates/home.html".to_string(), home_html.to_vec());
+        files.insert("locales/vi.json".to_string(), vi_json.to_vec());
+        files.insert("README.md".to_string(), readme.to_vec());
+        files.insert("LICENSE".to_string(), license.to_vec());
+
+        let (checksums, detached) = sign_package_files(
+            ExtensionKind::Theme,
+            "studio.nordic-sample",
+            "1.0.0",
+            &files,
+            &kp.secret_key_b64,
+        )?;
+        let sig_bytes =
+            serde_json::to_vec_pretty(&detached).map_err(|e| ThemeError::Io(e.to_string()))?;
+
+        let signed_zip = make_zip(&[
+            ("theme.toml", toml.as_bytes()),
+            ("templates/home.html", home_html),
+            ("locales/vi.json", vi_json),
+            ("README.md", readme),
+            ("LICENSE", license),
+            (CHECKSUMS_FILENAME, checksums.as_bytes()),
+            (SIGNATURE_FILENAME, &sig_bytes),
+        ])?;
+
+        let trusted = vec![TrustedSigningKey {
+            key_id: kp.key_id.clone(),
+            label: "Studio Nordic Key".to_string(),
+            public_key: kp.public_key_b64.clone(),
+        }];
+
+        let inspected = inspect_theme_zip(&dir, &signed_zip, "0.1.0", &trusted)?;
+        assert_eq!(inspected.manifest.id, "studio.nordic-sample");
+        assert_eq!(inspected.manifest.slug, "studio-nordic-sample");
+        assert_eq!(inspected.signature.status, SignatureStatus::VerifiedTrusted);
+        assert!(inspected.compatibility.compatible);
+        assert_eq!(inspected.readme_md.trim(), "# Nordic Sample Theme");
+        assert!(inspected.locales.contains_key("vi"));
+
+        let summary = commit_inspected_theme(&dir, &inspected, None)?;
+        assert_eq!(summary.id, "studio.nordic-sample");
+        assert_eq!(summary.widget_areas.len(), 1);
+        let loc_map = resolve_theme_locale(&dir, &summary.slug, "vi");
+        assert_eq!(
+            loc_map.get("read_more").and_then(|v| v.as_str()),
+            Some("Đọc tiếp")
+        );
+
+        // Tamper 1 byte in template -> must be hard-rejected!
+        let tampered_zip = make_zip(&[
+            ("theme.toml", toml.as_bytes()),
+            (
+                "templates/home.html",
+                b"{% extends \"base.html\" %}{% block content %}<h1>EVIL</h1>{% endblock %}",
+            ),
+            ("locales/vi.json", vi_json),
+            ("README.md", readme),
+            ("LICENSE", license),
+            (CHECKSUMS_FILENAME, checksums.as_bytes()),
+            (SIGNATURE_FILENAME, &sig_bytes),
+        ])?;
+        assert!(inspect_theme_zip(&dir, &tampered_zip, "0.1.0", &trusted).is_err());
+
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }

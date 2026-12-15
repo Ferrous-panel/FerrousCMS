@@ -63,16 +63,23 @@ pub struct PluginOkResponse {
 }
 
 /// Ensures an admin approval payload can NEVER exceed what the plugin manifest requested.
-fn clamp_permissions(
+pub(crate) fn clamp_permissions(
     requested: &PluginPermissions,
     chosen: &PluginPermissions,
 ) -> PluginPermissions {
+    let admin_iframe = requested.admin_iframe && chosen.admin_iframe;
     PluginPermissions {
         kv_storage: requested.kv_storage && chosen.kv_storage,
         routes: chosen
             .routes
             .iter()
             .filter(|r| requested.routes.contains(*r))
+            .cloned()
+            .collect(),
+        api_routes: chosen
+            .api_routes
+            .iter()
+            .filter(|ar| requested.api_routes.iter().any(|r| r.path == ar.path))
             .cloned()
             .collect(),
         hooks: chosen
@@ -87,10 +94,43 @@ fn clamp_permissions(
             .filter(|b| requested.blocks.contains(*b))
             .cloned()
             .collect(),
+        block_defs: chosen
+            .block_defs
+            .iter()
+            .filter(|bd| requested.block_defs.iter().any(|r| r.key == bd.key))
+            .cloned()
+            .collect(),
         content_types: chosen
             .content_types
             .iter()
             .filter(|ct| requested.content_types.iter().any(|r| r.slug == ct.slug))
+            .cloned()
+            .collect(),
+        field_types: chosen
+            .field_types
+            .iter()
+            .filter(|ft| requested.field_types.iter().any(|r| r.key == ft.key))
+            .cloned()
+            .collect(),
+        admin_pages: chosen
+            .admin_pages
+            .iter()
+            .filter(|p| {
+                requested.admin_pages.iter().any(|r| r.slug == p.slug)
+                    && (p.ui_mode != "sandbox_iframe" || admin_iframe)
+            })
+            .cloned()
+            .collect(),
+        dashboard_widgets: chosen
+            .dashboard_widgets
+            .iter()
+            .filter(|w| requested.dashboard_widgets.iter().any(|r| r.key == w.key))
+            .cloned()
+            .collect(),
+        cron_jobs: chosen
+            .cron_jobs
+            .iter()
+            .filter(|c| requested.cron_jobs.iter().any(|r| r.name == c.name))
             .cloned()
             .collect(),
         http_outbound: chosen
@@ -100,6 +140,7 @@ fn clamp_permissions(
             .cloned()
             .collect(),
         fs_data: requested.fs_data && chosen.fs_data,
+        admin_iframe,
     }
 }
 

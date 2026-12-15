@@ -29,8 +29,10 @@ pub fn api_v1_router() -> Router<AppContext> {
 
     let json_router = Router::new()
         .route("/health", get(routes::system::get_health))
-        // OpenAPI 3.1 specification & offline strict-CSP docs
+        // OpenAPI 3.1 specification, JSON Schemas (Extension Spec v1) & offline strict-CSP docs
         .route("/openapi.json", get(routes::openapi::get_openapi_json))
+        .route("/schemas", get(routes::system::list_json_schemas))
+        .route("/schemas/{name}", get(routes::system::get_json_schema_doc))
         .route("/docs", get(routes::openapi::get_openapi_docs_html))
         .route("/docs.js", get(routes::openapi::get_openapi_docs_js))
         // First-run setup

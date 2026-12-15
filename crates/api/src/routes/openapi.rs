@@ -31,6 +31,24 @@ pub async fn get_openapi_json() -> Json<Value> {
     );
     add_path(
         &mut paths,
+        "/schemas",
+        &[(
+            "get",
+            "Extension Spec v1",
+            "List official JSON Schemas (Draft 2020-12)",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/schemas/{name}",
+        &[(
+            "get",
+            "Extension Spec v1",
+            "Download a JSON Schema document (theme/plugin/settings/registry/layout)",
+        )],
+    );
+    add_path(
+        &mut paths,
         "/setup/status",
         &[("get", "Setup", "Check first-run installation status")],
     );

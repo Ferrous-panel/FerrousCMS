@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ferrouscms.dev/schemas/registry-index.v1.schema.json",
+  "title": "FerrousCMS External Extension Registry Index v1",
+  "description": "Format for HTTPS registry index.json feeds hosting third-party FerrousCMS themes and plugins.",
+  "type": "object",
+  "required": ["specVersion", "registryName", "generatedAt", "extensions"],
+  "properties": {
+    "specVersion": { "type": "integer", "const": 1 },
+    "registryName": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "maxLength": 500 },
+    "homepage": { "type": "string", "format": "uri" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "signature": {
+      "type": "object",
+      "required": ["algorithm", "keyId", "publicKey", "sig"],
+      "properties": {
+        "algorithm": { "type": "string", "const": "ed25519" },
+        "keyId": { "type": "string" },
+        "publicKey": { "type": "string" },
+        "sig": { "type": "string" }
+      }
+    },
+    "extensions": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "name", "author", "license", "releases"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,31}\\.[a-z0-9][a-z0-9_-]{1,47}$" },
+          "slug": { "type": "string", "pattern": "^[a-z0-9_-]{1,64}$" },
+          "kind": { "type": "string", "enum": ["theme", "plugin"] },
+          "name": { "type": "string", "maxLength": 120 },
+          "summary": { "type": "string", "maxLength": 400 },
+          "author": { "type": "string", "maxLength": 120 },
+          "license": { "type": "string", "maxLength": 64 },
+          "homepage": { "type": "string", "format": "uri" },
+          "previewImage": { "type": "string", "format": "uri" },
+          "releases": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": ["version", "downloadUrl", "sha256"],
+              "properties": {
+                "version": { "type": "string" },
+                "cmsCompatibility": { "type": "string" },
+                "abiCompatibility": { "type": "string" },
+                "downloadUrl": { "type": "string", "pattern": "^https://" },
+                "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                "signed": { "type": "boolean", "default": false },
+                "keyId": { "type": "string" },
+                "publishedAt": { "type": "string", "format": "date-time" }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

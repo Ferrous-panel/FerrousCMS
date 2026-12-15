@@ -1,3 +1,15 @@
+use ferrous_cms_extension_spec::crypto::{
+    verify_package_integrity, IntegritySpec, SignatureBlock, SignatureStatus,
+    SignatureVerificationReport, TrustedSigningKey,
+};
+use ferrous_cms_extension_spec::zip_guard::{
+    extract_and_validate_spec_docs, extract_zip_safely, plugin_zip_limits,
+};
+use ferrous_cms_extension_spec::{
+    evaluate_compatibility, resolve_id_and_slug, validate_dependencies_syntax,
+    validate_optional_info_url, validate_semver, CompatibilityReport, CompatibilitySpec,
+    DependencySpec, ExtensionKind, SpecError,
+};
 use ferrous_cms_plugin_sdk::{
     PluginInvokeRequest, PluginInvokeResponse, PluginKvWrite, PluginLimits, PluginManifest,
     PluginPermissions, PLUGIN_API_VERSION,
@@ -8,7 +20,6 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::{Cursor, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -18,28 +29,45 @@ use thiserror::Error;
 use wasmtime::{
     Caller, Config, Engine, Linker, Module, OptLevel, Store, StoreLimits, StoreLimitsBuilder,
 };
-use zip::ZipArchive;
 
 /// Embedded official sample WASM plugins built from `plugins/samples/`.
 #[derive(Embed)]
 #[folder = "../../plugins/bundled"]
 struct BundledPlugins;
 
-const MAX_PLUGIN_ZIP_BYTES: usize = 8 * 1024 * 1024;
-const MAX_PLUGIN_ZIP_ENTRIES: usize = 32;
-const MAX_PLUGIN_UNCOMPRESSED_BYTES: usize = 12 * 1024 * 1024;
 const MAX_PLUGIN_RESPONSE_BYTES: usize = 512 * 1024;
 const MAX_PLUGIN_KV_VALUE_BYTES: usize = 64 * 1024;
 const MAX_PLUGIN_FS_BYTES: usize = 256 * 1024;
 const EPOCH_TICK_MS: u64 = 25;
 
 pub const ALLOWED_HOOKS: &[&str] = &[
+    // Filters
     "filter:seo.meta",
     "filter:content.render",
+    "filter:menu.items",
+    "filter:theme.context",
+    "filter:shop.cart_totals",
+    "filter:entry.before_save",
+    "filter:head.inject",
+    // Actions
+    "action:entry.created",
+    "action:entry.updated",
     "action:entry.published",
+    "action:entry.deleted",
     "action:contact.submitted",
     "action:order.created",
+    "action:order.status_changed",
+    "action:user.login",
+    "action:media.uploaded",
+    "action:theme.activated",
+    "action:plugin.installed",
+    // Payment gateways
     "payment:charge",
+    "payment:verify",
+    "payment:refund",
+    // Shipping providers
+    "shipping:quote",
+    "shipping:create_shipment",
 ];
 
 #[derive(Debug, Error)]
@@ -60,9 +88,22 @@ pub enum PluginHostError {
     Io(String),
 }
 
+impl From<SpecError> for PluginHostError {
+    fn from(value: SpecError) -> Self {
+        match value {
+            SpecError::InvalidManifest(m) | SpecError::Incompatible(m) => Self::InvalidManifest(m),
+            SpecError::InvalidPackage(m) => Self::InvalidPackage(m),
+            SpecError::Security(m) | SpecError::Integrity(m) | SpecError::Crypto(m) => {
+                Self::PermissionDenied(m)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BundledPluginSummary {
+    pub id: String,
     pub slug: String,
     pub manifest: PluginManifest,
     pub wasm_size_bytes: usize,
@@ -75,6 +116,15 @@ pub struct ExtractedPluginPackage {
     pub raw_manifest_toml: String,
     pub wasm_bytes: Vec<u8>,
     pub wasm_sha256: String,
+    /// Full normalized file tree from the package (including README, LICENSE, locales, preview, admin_ui).
+    pub files: BTreeMap<String, Vec<u8>>,
+    pub readme_md: String,
+    pub license_text: String,
+    pub locales: BTreeMap<String, Value>,
+    pub preview_files: BTreeMap<String, Vec<u8>>,
+    pub admin_ui_files: BTreeMap<String, Vec<u8>>,
+    pub compatibility: CompatibilityReport,
+    pub signature: SignatureVerificationReport,
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -120,9 +170,45 @@ fn is_allowed_outbound_host(raw: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-'))
 }
 
-/// Parses and strictly validates a `plugin.toml` manifest before installation or permission review.
+fn convert_compat(c: &ferrous_cms_plugin_sdk::PluginCompatibility) -> CompatibilitySpec {
+    CompatibilitySpec {
+        spec: c.spec,
+        cms: c.cms.clone(),
+        abi: c.abi.clone(),
+    }
+}
+
+fn convert_deps(deps: &[ferrous_cms_plugin_sdk::PluginDependency]) -> Vec<DependencySpec> {
+    deps.iter()
+        .map(|d| DependencySpec {
+            id: d.id.clone(),
+            version: d.version.clone(),
+            optional: d.optional,
+        })
+        .collect()
+}
+
+fn convert_integrity(i: &ferrous_cms_plugin_sdk::PluginIntegrity) -> IntegritySpec {
+    IntegritySpec {
+        algorithm: i.algorithm.clone(),
+        checksums_file: i.checksums_file.clone(),
+        files: i.files.clone(),
+    }
+}
+
+fn convert_sig(s: &ferrous_cms_plugin_sdk::PluginSignature) -> SignatureBlock {
+    SignatureBlock {
+        algorithm: s.algorithm.clone(),
+        key_id: s.key_id.clone(),
+        public_key: s.public_key.clone(),
+        signed_at: s.signed_at.clone(),
+        sig: s.sig.clone(),
+    }
+}
+
+/// Parses and strictly validates a `plugin.toml` manifest (Spec v1 + backward-compatible ABI v1).
 pub fn parse_and_validate_manifest(raw_toml: &str) -> Result<PluginManifest, PluginHostError> {
-    let manifest: PluginManifest =
+    let mut manifest: PluginManifest =
         toml::from_str(raw_toml).map_err(|e| PluginHostError::InvalidManifest(e.to_string()))?;
 
     if manifest.api_version != PLUGIN_API_VERSION {
@@ -131,16 +217,21 @@ pub fn parse_and_validate_manifest(raw_toml: &str) -> Result<PluginManifest, Plu
             expected: PLUGIN_API_VERSION,
         });
     }
-    if !is_valid_ident(&manifest.slug, 64) {
-        return Err(PluginHostError::InvalidManifest(
-            "slug must be 1..=64 chars of [a-z0-9_-]".to_string(),
-        ));
-    }
+
+    let (canonical_id, slug) = resolve_id_and_slug(&manifest.id, &manifest.slug, "ferrous")?;
+    manifest.id = canonical_id;
+    manifest.slug = slug;
+
     if manifest.name.trim().is_empty() || manifest.name.len() > 120 {
         return Err(PluginHostError::InvalidManifest(
             "name must be 1..=120 chars".to_string(),
         ));
     }
+    validate_semver(&manifest.version)?;
+    validate_optional_info_url(&manifest.homepage, "homepage")?;
+    validate_optional_info_url(&manifest.repository, "repository")?;
+    validate_dependencies_syntax(&convert_deps(&manifest.dependencies))?;
+
     if !is_safe_filename(&manifest.wasm_file) || !manifest.wasm_file.ends_with(".wasm") {
         return Err(PluginHostError::InvalidManifest(
             "wasm_file must be a plain filename ending in .wasm".to_string(),
@@ -175,6 +266,61 @@ pub fn parse_and_validate_manifest(raw_toml: &str) -> Result<PluginManifest, Plu
             )));
         }
     }
+
+    let api_prefix = format!("/api/v1/ext/{}/", manifest.slug);
+    if manifest.permissions.api_routes.len() > 16 {
+        return Err(PluginHostError::InvalidManifest(
+            "a plugin may declare at most 16 api_routes".to_string(),
+        ));
+    }
+    for ar in &manifest.permissions.api_routes {
+        if !ar.path.starts_with(&api_prefix)
+            || ar.path.contains("..")
+            || ar.path.contains('\\')
+            || ar.path.len() > 160
+        {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "api_route '{}' must start with '{api_prefix}'",
+                ar.path
+            )));
+        }
+        if ar.methods.is_empty() || ar.methods.len() > 4 {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "api_route '{}' must declare 1..=4 HTTP methods",
+                ar.path
+            )));
+        }
+        for m in &ar.methods {
+            if !matches!(m.as_str(), "GET" | "POST" | "PUT" | "DELETE") {
+                return Err(PluginHostError::InvalidManifest(format!(
+                    "unsupported HTTP method '{m}' in api_route '{}'",
+                    ar.path
+                )));
+            }
+        }
+        let auth_ok = ar.auth == "public"
+            || ar.auth == "authenticated"
+            || ar
+                .auth
+                .strip_prefix("permission:")
+                .map(|p| {
+                    !p.is_empty()
+                        && p.len() <= 64
+                        && p.chars().all(|c| {
+                            c.is_ascii_lowercase()
+                                || c.is_ascii_digit()
+                                || matches!(c, '.' | '_' | '-')
+                        })
+                })
+                .unwrap_or(false);
+        if !auth_ok {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "invalid api_route auth '{}' (expected public | authenticated | permission:<perm>)",
+                ar.auth
+            )));
+        }
+    }
+
     for h in &manifest.permissions.hooks {
         if !ALLOWED_HOOKS.contains(&h.as_str()) {
             return Err(PluginHostError::InvalidManifest(format!(
@@ -190,6 +336,31 @@ pub fn parse_and_validate_manifest(raw_toml: &str) -> Result<PluginManifest, Plu
             )));
         }
     }
+    if manifest.permissions.block_defs.len() > 16 {
+        return Err(PluginHostError::InvalidManifest(
+            "a plugin may declare at most 16 block_defs".to_string(),
+        ));
+    }
+    for bd in &manifest.permissions.block_defs {
+        if !is_valid_ident(&bd.key, 48) {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "invalid block_def key '{}'",
+                bd.key
+            )));
+        }
+        for prop in &bd.props_schema {
+            if !is_valid_ident(&prop.key, 64) {
+                return Err(PluginHostError::InvalidManifest(format!(
+                    "invalid block_def prop key '{}'",
+                    prop.key
+                )));
+            }
+        }
+        if !manifest.permissions.blocks.contains(&bd.key) {
+            manifest.permissions.blocks.push(bd.key.clone());
+        }
+    }
+
     for ct in &manifest.permissions.content_types {
         if !is_valid_ident(&ct.slug, 48) {
             return Err(PluginHostError::InvalidManifest(format!(
@@ -198,6 +369,93 @@ pub fn parse_and_validate_manifest(raw_toml: &str) -> Result<PluginManifest, Plu
             )));
         }
     }
+
+    if manifest.permissions.field_types.len() > 8 {
+        return Err(PluginHostError::InvalidManifest(
+            "a plugin may declare at most 8 field_types".to_string(),
+        ));
+    }
+    for ft in &manifest.permissions.field_types {
+        if !is_valid_ident(&ft.key, 48) {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "invalid field_type key '{}'",
+                ft.key
+            )));
+        }
+        if !matches!(ft.storage_type.as_str(), "string" | "number" | "json") {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "invalid storage_type '{}' for field_type '{}'",
+                ft.storage_type, ft.key
+            )));
+        }
+    }
+
+    if manifest.permissions.admin_pages.len() > 8 {
+        return Err(PluginHostError::InvalidManifest(
+            "a plugin may declare at most 8 admin_pages".to_string(),
+        ));
+    }
+    for page in &manifest.permissions.admin_pages {
+        if !is_valid_ident(&page.slug, 48) {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "invalid admin_page slug '{}'",
+                page.slug
+            )));
+        }
+        if !matches!(page.ui_mode.as_str(), "schema" | "sandbox_iframe") {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "invalid admin_page ui_mode '{}'; expected 'schema' or 'sandbox_iframe'",
+                page.ui_mode
+            )));
+        }
+        if page.ui_mode == "sandbox_iframe" && !manifest.permissions.admin_iframe {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "admin_page '{}' uses ui_mode='sandbox_iframe' but permissions.admin_iframe is false",
+                page.slug
+            )));
+        }
+    }
+
+    if manifest.permissions.dashboard_widgets.len() > 4 {
+        return Err(PluginHostError::InvalidManifest(
+            "a plugin may declare at most 4 dashboard_widgets".to_string(),
+        ));
+    }
+    for w in &manifest.permissions.dashboard_widgets {
+        if !is_valid_ident(&w.key, 48) {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "invalid dashboard_widget key '{}'",
+                w.key
+            )));
+        }
+        if !matches!(w.size.as_str(), "sm" | "md" | "lg") {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "invalid dashboard_widget size '{}'",
+                w.size
+            )));
+        }
+    }
+
+    if manifest.permissions.cron_jobs.len() > 4 {
+        return Err(PluginHostError::InvalidManifest(
+            "a plugin may declare at most 4 cron_jobs".to_string(),
+        ));
+    }
+    for cj in &manifest.permissions.cron_jobs {
+        if !is_valid_ident(&cj.name, 48) {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "invalid cron_job name '{}'",
+                cj.name
+            )));
+        }
+        if !(60..=86_400).contains(&cj.interval_seconds) {
+            return Err(PluginHostError::InvalidManifest(format!(
+                "cron_job '{}' interval_seconds must be between 60 and 86400",
+                cj.name
+            )));
+        }
+    }
+
     for host in &manifest.permissions.http_outbound {
         if !is_allowed_outbound_host(host) {
             return Err(PluginHostError::InvalidManifest(format!(
@@ -243,6 +501,7 @@ pub fn list_bundled_plugins() -> Vec<BundledPluginSummary> {
         };
         let wasm_bytes = wasm_file.data.as_ref();
         out.push(BundledPluginSummary {
+            id: manifest.id.clone(),
             slug,
             manifest,
             wasm_size_bytes: wasm_bytes.len(),
@@ -279,11 +538,42 @@ pub fn load_bundled_plugin_package(slug: &str) -> Result<ExtractedPluginPackage,
     let wasm_bytes = wasm_file.data.as_ref().to_vec();
     validate_wasm_magic(&wasm_bytes)?;
     let wasm_sha256 = sha256_hex(&wasm_bytes);
+
+    let mut files = BTreeMap::new();
+    files.insert("plugin.toml".to_string(), raw_toml.as_bytes().to_vec());
+    files.insert(manifest.wasm_file.clone(), wasm_bytes.clone());
+
+    let compatibility = evaluate_compatibility(
+        ExtensionKind::Plugin,
+        manifest.spec_version,
+        &convert_compat(&manifest.compatibility),
+        Some(manifest.api_version),
+        env!("CARGO_PKG_VERSION"),
+    );
+    let signature = SignatureVerificationReport {
+        status: SignatureStatus::VerifiedTrusted,
+        key_id: "bundled:ferrous-cms".to_string(),
+        public_key: String::new(),
+        trusted_label: "FerrousCMS Bundled Official Sample".to_string(),
+        signed_at: String::new(),
+        checksums_sha256: wasm_sha256.clone(),
+        file_count_verified: files.len(),
+        message: "Official sample plugin embedded in the FerrousCMS binary.".to_string(),
+    };
+
     Ok(ExtractedPluginPackage {
         manifest,
         raw_manifest_toml: raw_toml,
         wasm_bytes,
         wasm_sha256,
+        files,
+        readme_md: String::new(),
+        license_text: "MIT OR Apache-2.0".to_string(),
+        locales: BTreeMap::new(),
+        preview_files: BTreeMap::new(),
+        admin_ui_files: BTreeMap::new(),
+        compatibility,
+        signature,
     })
 }
 
@@ -296,80 +586,17 @@ fn validate_wasm_magic(bytes: &[u8]) -> Result<(), PluginHostError> {
     Ok(())
 }
 
-/// Safely extracts and validates a plugin `.zip` archive (`plugin.toml` + `<wasm_file>.wasm`),
-/// blocking zip slip, symlinks, zip bombs, and invalid WASM bytecode.
-pub fn extract_and_validate_plugin_zip(
+/// Inspects and validates a plugin `.zip` archive (Extension Spec v1 + ABI v1):
+/// blocks zip-slip, symlinks, zip-bombs (stream + compression ratio), invalid WASM bytecode,
+/// tampered checksums or invalid Ed25519 signatures, and extracts README/LICENSE/locales/preview/admin_ui.
+pub fn inspect_plugin_zip(
     runtime: &PluginRuntime,
     zip_bytes: &[u8],
+    current_cms_version: &str,
+    trusted_keys: &[TrustedSigningKey],
 ) -> Result<ExtractedPluginPackage, PluginHostError> {
-    if zip_bytes.is_empty() || zip_bytes.len() > MAX_PLUGIN_ZIP_BYTES {
-        return Err(PluginHostError::InvalidPackage(format!(
-            "plugin zip must be between 1 byte and {} bytes",
-            MAX_PLUGIN_ZIP_BYTES
-        )));
-    }
-    let cursor = Cursor::new(zip_bytes);
-    let mut archive = ZipArchive::new(cursor)
-        .map_err(|e| PluginHostError::InvalidPackage(format!("invalid zip archive: {e}")))?;
-
-    if archive.is_empty() || archive.len() > MAX_PLUGIN_ZIP_ENTRIES {
-        return Err(PluginHostError::InvalidPackage(format!(
-            "plugin zip must contain 1..={} entries",
-            MAX_PLUGIN_ZIP_ENTRIES
-        )));
-    }
-
-    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    let mut total_uncompressed: usize = 0;
-
-    for idx in 0..archive.len() {
-        let mut entry = archive
-            .by_index(idx)
-            .map_err(|e| PluginHostError::InvalidPackage(format!("zip entry error: {e}")))?;
-
-        // Reject Unix symlinks explicitly
-        if let Some(mode) = entry.unix_mode() {
-            if (mode & 0o170000) == 0o120000 {
-                return Err(PluginHostError::InvalidPackage(
-                    "symlinks are forbidden inside plugin archives".to_string(),
-                ));
-            }
-        }
-        if entry.is_dir() {
-            continue;
-        }
-        let raw_name = entry.name().replace('\\', "/");
-        if raw_name.starts_with('/') || raw_name.contains("..") {
-            return Err(PluginHostError::InvalidPackage(format!(
-                "path traversal rejected in zip entry '{raw_name}'"
-            )));
-        }
-
-        // Normalize optional single top-level folder (e.g. `my-plugin/plugin.toml` -> `plugin.toml`)
-        let rel = raw_name.trim_start_matches("./");
-        let file_name = rel.rsplit('/').next().unwrap_or(rel);
-        if !is_safe_filename(file_name) {
-            return Err(PluginHostError::InvalidPackage(format!(
-                "disallowed filename in plugin zip: '{file_name}'"
-            )));
-        }
-
-        let mut buf = Vec::new();
-        let max_left = MAX_PLUGIN_UNCOMPRESSED_BYTES.saturating_sub(total_uncompressed);
-        let read_limit = (max_left as u64).saturating_add(1);
-        entry
-            .by_ref()
-            .take(read_limit)
-            .read_to_end(&mut buf)
-            .map_err(|e| PluginHostError::InvalidPackage(format!("zip read failed: {e}")))?;
-        if buf.len() > max_left {
-            return Err(PluginHostError::InvalidPackage(
-                "plugin zip exceeds maximum uncompressed size (12 MB)".to_string(),
-            ));
-        }
-        total_uncompressed = total_uncompressed.saturating_add(buf.len());
-        files.insert(file_name.to_string(), buf);
-    }
+    let extracted = extract_zip_safely(zip_bytes, "plugin.toml", &plugin_zip_limits())?;
+    let files = extracted.files;
 
     let raw_toml_bytes = files
         .get("plugin.toml")
@@ -393,12 +620,80 @@ pub fn extract_and_validate_plugin_zip(
     runtime.validate_wasm(&wasm_bytes)?;
     let wasm_sha256 = sha256_hex(&wasm_bytes);
 
+    let docs = extract_and_validate_spec_docs(&files, &manifest.preview_images)?;
+
+    let mut admin_ui_files = BTreeMap::new();
+    for (rel, bytes) in &files {
+        if let Some(sub) = rel.strip_prefix("admin_ui/") {
+            if !sub.is_empty() {
+                admin_ui_files.insert(sub.to_string(), bytes.clone());
+            }
+        }
+    }
+    for page in &manifest.permissions.admin_pages {
+        if page.ui_mode == "sandbox_iframe" {
+            let entry = if page.iframe_entry.trim().is_empty() {
+                "index.html"
+            } else {
+                page.iframe_entry.trim().trim_start_matches("admin_ui/")
+            };
+            if !admin_ui_files.contains_key(entry) {
+                return Err(PluginHostError::InvalidPackage(format!(
+                    "sandbox_iframe admin_page '{}' requires 'admin_ui/{entry}' inside ZIP",
+                    page.slug
+                )));
+            }
+        }
+    }
+
+    let inline_integ = manifest.integrity.as_ref().map(convert_integrity);
+    let inline_sig = manifest.signature.as_ref().map(convert_sig);
+    let signature = verify_package_integrity(
+        ExtensionKind::Plugin,
+        &manifest.id,
+        &manifest.version,
+        &files,
+        inline_integ.as_ref(),
+        inline_sig.as_ref(),
+        trusted_keys,
+    );
+    if signature.status == SignatureStatus::Invalid {
+        return Err(PluginHostError::PermissionDenied(format!(
+            "plugin integrity/signature verification failed: {}",
+            signature.message
+        )));
+    }
+
+    let compatibility = evaluate_compatibility(
+        ExtensionKind::Plugin,
+        manifest.spec_version,
+        &convert_compat(&manifest.compatibility),
+        Some(manifest.api_version),
+        current_cms_version,
+    );
+
     Ok(ExtractedPluginPackage {
         manifest,
         raw_manifest_toml,
         wasm_bytes,
         wasm_sha256,
+        files,
+        readme_md: docs.readme_md,
+        license_text: docs.license_text,
+        locales: docs.locales,
+        preview_files: docs.preview_files,
+        admin_ui_files,
+        compatibility,
+        signature,
     })
+}
+
+/// Backward-compatible wrapper around [`inspect_plugin_zip`].
+pub fn extract_and_validate_plugin_zip(
+    runtime: &PluginRuntime,
+    zip_bytes: &[u8],
+) -> Result<ExtractedPluginPackage, PluginHostError> {
+    inspect_plugin_zip(runtime, zip_bytes, env!("CARGO_PKG_VERSION"), &[])
 }
 
 /// Execution result returned by the Wasmtime sandbox (including staged KV writes).
@@ -1046,6 +1341,129 @@ mod tests {
             matches!(denied, Err(PluginHostError::PermissionDenied(_))),
             "kv_writes must be rejected when kv_storage permission is not approved"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn spec_v1_signed_plugin_zip_inspect_and_tamper_rejection() -> Result<(), PluginHostError> {
+        use ferrous_cms_extension_spec::crypto::{
+            generate_ed25519_keypair, sign_package_files, CHECKSUMS_FILENAME, SIGNATURE_FILENAME,
+        };
+        use std::io::{Cursor, Write as _};
+        use zip::write::SimpleFileOptions;
+
+        let rt = PluginRuntime::new()?;
+        let seo_pkg = load_bundled_plugin_package("ferrous-seo")?;
+        let kp = generate_ed25519_keypair();
+
+        let toml = r#"
+spec_version = 1
+id = "acme.spec-seo"
+slug = "acme-spec-seo"
+name = "Acme Spec SEO"
+version = "1.2.0"
+description = "Signed Spec v1 plugin package"
+author = "Acme OSS"
+license = "MIT"
+api_version = 1
+wasm_file = "ferrous_seo.wasm"
+locales = ["vi", "en"]
+
+[compatibility]
+cms = ">=0.1.0, <1.0.0"
+abi = ">=1, <2"
+
+[permissions]
+kv_storage = true
+hooks = ["filter:seo.meta", "shipping:quote"]
+routes = ["/ext/acme-spec-seo/status"]
+
+[[permissions.api_routes]]
+path = "/api/v1/ext/acme-spec-seo/rates"
+methods = ["GET", "POST"]
+auth = "authenticated"
+
+[[permissions.cron_jobs]]
+name = "refresh_cache"
+interval_seconds = 300
+description = "Refresh cached metadata"
+"#;
+
+        let mut files = BTreeMap::new();
+        files.insert("plugin.toml".to_string(), toml.as_bytes().to_vec());
+        files.insert("ferrous_seo.wasm".to_string(), seo_pkg.wasm_bytes.clone());
+        files.insert("README.md".to_string(), b"# Acme Spec SEO\n".to_vec());
+        files.insert("LICENSE".to_string(), b"MIT\n".to_vec());
+        files.insert(
+            "locales/vi.json".to_string(),
+            br#"{"title":"SEO"}"#.to_vec(),
+        );
+
+        let (checksums, detached) = sign_package_files(
+            ExtensionKind::Plugin,
+            "acme.spec-seo",
+            "1.2.0",
+            &files,
+            &kp.secret_key_b64,
+        )?;
+        let sig_bytes =
+            serde_json::to_vec_pretty(&detached).map_err(|e| PluginHostError::Io(e.to_string()))?;
+
+        let build_zip = |items: &[(&str, &[u8])]| -> Result<Vec<u8>, PluginHostError> {
+            let mut cur = Cursor::new(Vec::new());
+            {
+                let mut zw = zip::ZipWriter::new(&mut cur);
+                let opts = SimpleFileOptions::default();
+                for (name, data) in items {
+                    zw.start_file(*name, opts)
+                        .map_err(|e| PluginHostError::Io(e.to_string()))?;
+                    zw.write_all(data)
+                        .map_err(|e| PluginHostError::Io(e.to_string()))?;
+                }
+                zw.finish()
+                    .map_err(|e| PluginHostError::Io(e.to_string()))?;
+            }
+            Ok(cur.into_inner())
+        };
+
+        let signed_zip = build_zip(&[
+            ("acme-spec-seo/plugin.toml", toml.as_bytes()),
+            ("acme-spec-seo/ferrous_seo.wasm", &seo_pkg.wasm_bytes),
+            ("acme-spec-seo/README.md", b"# Acme Spec SEO\n"),
+            ("acme-spec-seo/LICENSE", b"MIT\n"),
+            ("acme-spec-seo/locales/vi.json", br#"{"title":"SEO"}"#),
+            ("acme-spec-seo/CHECKSUMS.sha256", checksums.as_bytes()),
+            ("acme-spec-seo/SIGNATURE.json", &sig_bytes),
+        ])?;
+
+        let trusted = vec![TrustedSigningKey {
+            key_id: kp.key_id.clone(),
+            label: "Acme Official".to_string(),
+            public_key: kp.public_key_b64.clone(),
+        }];
+
+        let inspected = inspect_plugin_zip(&rt, &signed_zip, "0.1.0", &trusted)?;
+        assert_eq!(inspected.manifest.id, "acme.spec-seo");
+        assert_eq!(inspected.manifest.slug, "acme-spec-seo");
+        assert_eq!(inspected.signature.status, SignatureStatus::VerifiedTrusted);
+        assert!(inspected.compatibility.compatible);
+        assert_eq!(inspected.manifest.permissions.api_routes.len(), 1);
+        assert_eq!(inspected.manifest.permissions.cron_jobs.len(), 1);
+        assert_eq!(inspected.readme_md.trim(), "# Acme Spec SEO");
+        assert!(inspected.locales.contains_key("vi"));
+
+        // Tamper README -> signature MUST fail hard
+        let tampered_zip = build_zip(&[
+            ("plugin.toml", toml.as_bytes()),
+            ("ferrous_seo.wasm", &seo_pkg.wasm_bytes),
+            ("README.md", b"# TAMPERED\n"),
+            ("LICENSE", b"MIT\n"),
+            ("locales/vi.json", br#"{"title":"SEO"}"#),
+            (CHECKSUMS_FILENAME, checksums.as_bytes()),
+            (SIGNATURE_FILENAME, &sig_bytes),
+        ])?;
+        assert!(inspect_plugin_zip(&rt, &tampered_zip, "0.1.0", &trusted).is_err());
+
         Ok(())
     }
 }

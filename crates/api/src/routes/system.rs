@@ -142,3 +142,41 @@ pub async fn list_audit_logs(
         offset,
     }))
 }
+
+pub async fn list_json_schemas() -> Json<serde_json::Value> {
+    let names = ferrous_cms_core::ferrous_cms_extension_spec::schemas::SCHEMA_NAMES;
+    let items: Vec<serde_json::Value> = names
+        .iter()
+        .map(|n| {
+            json!({
+                "name": n,
+                "url": format!("/api/v1/schemas/{n}")
+            })
+        })
+        .collect();
+    Json(json!({
+        "specVersion": ferrous_cms_core::ferrous_cms_extension_spec::EXTENSION_SPEC_VERSION,
+        "schemas": items
+    }))
+}
+
+pub async fn get_json_schema_doc(
+    axum::extract::Path(name): axum::extract::Path<String>,
+) -> Result<axum::response::Response, ApiError> {
+    let raw = ferrous_cms_core::ferrous_cms_extension_spec::schemas::get_json_schema(&name)
+        .ok_or_else(|| {
+            ApiError::from(ferrous_cms_core::error::CoreError::NotFound(format!(
+                "JSON schema '{name}' not found"
+            )))
+        })?;
+    let mut resp = axum::response::Response::new(axum::body::Body::from(raw));
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("application/schema+json; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("public, max-age=3600"),
+    );
+    Ok(resp)
+}

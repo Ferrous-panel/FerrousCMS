@@ -13,12 +13,14 @@ pub mod repo;
 pub mod security;
 pub mod webhooks;
 
+pub use ferrous_cms_extension_spec;
 pub use ferrous_cms_mod_company;
 pub use ferrous_cms_mod_news;
 pub use ferrous_cms_mod_portfolio;
 pub use ferrous_cms_mod_shop;
 pub use ferrous_cms_plugin_host;
 pub use ferrous_cms_plugin_sdk;
+pub use ferrous_cms_theme;
 
 use crate::config::Config;
 use crate::db::DbPool;

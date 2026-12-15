@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ferrouscms.dev/schemas/theme-manifest.v1.schema.json",
+  "title": "FerrousCMS Theme Manifest (Extension Spec v1)",
+  "description": "Schema for theme.toml in FerrousCMS Extension Spec v1 packages (backward compatible with built-in v0 manifests).",
+  "type": "object",
+  "required": ["name", "version", "category"],
+  "anyOf": [
+    { "required": ["id"] },
+    { "required": ["slug"] }
+  ],
+  "properties": {
+    "spec_version": {
+      "type": "integer",
+      "const": 1,
+      "default": 1,
+      "description": "FerrousCMS Extension Spec version."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,31}\\.[a-z0-9][a-z0-9_-]{1,47}$",
+      "maxLength": 80,
+      "description": "Canonical author-scoped extension ID in author.name format."
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}[a-z0-9]$|^[a-z0-9]$",
+      "maxLength": 64,
+      "description": "Optional URL-safe theme slug (defaults to id with '.' replaced by '-')."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$",
+      "description": "SemVer 2.0.0 version string."
+    },
+    "category": {
+      "type": "string",
+      "enum": ["news", "shop", "company", "portfolio", "blog", "multipurpose"]
+    },
+    "parent": {
+      "type": "string",
+      "default": "",
+      "description": "Optional parent theme slug or canonical ID for child theme inheritance."
+    },
+    "parent_version": {
+      "type": "string",
+      "default": "",
+      "description": "Optional SemVer version range required for the parent theme."
+    },
+    "author": { "type": "string", "maxLength": 120 },
+    "homepage": { "type": "string", "format": "uri", "maxLength": 256 },
+    "repository": { "type": "string", "format": "uri", "maxLength": 256 },
+    "license": { "type": "string", "maxLength": 64 },
+    "description_vi": { "type": "string", "maxLength": 500 },
+    "description_en": { "type": "string", "maxLength": 500 },
+    "preview_palette": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+    },
+    "preview_images": {
+      "type": "array",
+      "maxItems": 6,
+      "items": { "type": "string", "maxLength": 160 }
+    },
+    "locales": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$" }
+    },
+    "compatibility": {
+      "type": "object",
+      "properties": {
+        "spec": { "type": "integer", "const": 1, "default": 1 },
+        "cms": { "type": "string", "description": "SemVer range for compatible FerrousCMS core versions, e.g. '>=0.1.0, <1.0.0'." }
+      },
+      "additionalProperties": false
+    },
+    "dependencies": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,31}\\.[a-z0-9][a-z0-9_-]{1,47}$" },
+          "version": { "type": "string" },
+          "optional": { "type": "boolean", "default": false }
+        },
+        "additionalProperties": false
+      }
+    },
+    "supports": {
+      "type": "object",
+      "properties": {
+        "dark_mode": { "type": "boolean", "default": true },
+        "modules": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "page_builder": { "type": "boolean", "default": true },
+        "header_footer_builder": { "type": "boolean", "default": true },
+        "multi_level_menu": { "type": "boolean", "default": true }
+      }
+    },
+    "widget_areas": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["key"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+          "label_vi": { "type": "string", "maxLength": 80 },
+          "label_en": { "type": "string", "maxLength": 80 },
+          "description": { "type": "string", "maxLength": 200 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "customizer": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": ["key", "field_type"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-z0-9_]{1,48}$" },
+          "label_vi": { "type": "string", "maxLength": 80 },
+          "label_en": { "type": "string", "maxLength": 80 },
+          "field_type": { "type": "string", "enum": ["color", "select", "range", "text", "boolean"] },
+          "default": { "type": "string", "maxLength": 180 },
+          "options": { "type": "array", "items": { "type": "string", "maxLength": 80 } },
+          "min": { "type": "integer" },
+          "max": { "type": "integer" },
+          "css_var": { "type": "string", "pattern": "^--[a-z0-9-]{1,46}$" },
+          "css_unit": { "type": "string", "enum": ["", "px", "rem", "em", "%", "vw", "vh"] },
+          "section": { "type": "string", "maxLength": 48 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "integrity": {
+      "type": "object",
+      "properties": {
+        "algorithm": { "type": "string", "const": "sha256", "default": "sha256" },
+        "checksums_file": { "type": "string", "default": "CHECKSUMS.sha256" },
+        "files": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "signature": {
+      "type": "object",
+      "required": ["algorithm", "key_id", "public_key", "sig"],
+      "properties": {
+        "algorithm": { "type": "string", "const": "ed25519" },
+        "key_id": { "type": "string", "maxLength": 80 },
+        "public_key": { "type": "string", "minLength": 40, "maxLength": 128 },
+        "signed_at": { "type": "string", "format": "date-time" },
+        "sig": { "type": "string", "minLength": 80, "maxLength": 200 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

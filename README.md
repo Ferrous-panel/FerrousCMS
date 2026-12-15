@@ -40,6 +40,15 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 - [x] **Phase 6 — Ferrous Panel 1-Click Deploy (`tpl-ferrous-cms`), Dedicated Per-Site Linux User (`fcms_<slug>`), Per-Site FerrousX/Nginx Reverse Proxy, Live `/healthz`, `.tar.zst` Backup, Update/Migrate & Clean Uninstall**
 - [x] **Phase 7 — Final Security Hardening Audit, WCAG 2.1 AA (Light & Dark) Contrast Verification, Real Chrome Lighthouse 100/100/100/100 Audits on All 4 Built-In Themes, Single Release Binary Build & Final Documentation**
 
+### Extension Ecosystem & No-Code Builder (Spec v1)
+
+- [x] **Phase E1 — Extension Spec v1 (`crates/extension-spec`), Ed25519 Signing & Canonical Checksums, Zip-Bomb Ratio Guard, 5 Draft 2020-12 JSON Schemas (`/api/v1/schemas/*`) & Backward-Compatible Theme/Plugin Manifests**
+- [ ] **Phase E2 — External Installer (ZIP/HTTPS/GitHub/Registry), Staging Inspect & Trust Keys, Rollback, Safe Uninstall & Fault Circuit Breaker**
+- [ ] **Phase E3 — Full Plugin Extension Points (Hooks, Filters, REST APIs, Rich Blocks, Custom Fields, Safe Admin UI Schema + Sandboxed Iframe, Dashboard Widgets, Cron, Payment & Shipping Providers)**
+- [ ] **Phase E4 — No-Code Visual Page Builder (Header/Footer/Pages/Templates/Widgets), Global Design Tokens, Responsive Controls, Multi-Level Menus, Reusable Patterns, Undo/Redo, Export/Import & Custom CSS**
+- [ ] **Phase E5 — Developer CLI Tooling (`keygen`, `theme|plugin new|dev|validate|pack|sign` with hot reload) & Full Spec/Hooks/Versioning Docs**
+- [ ] **Phase E6 — Standalone External Theme & External Plugin Repositories + End-to-End Acceptance Verification**
+
 ### Verified Quality & Lighthouse Scores (Chrome + Lighthouse 13.8.0)
 
 | Built-In Theme | Profile | Performance | Accessibility | Best Practices | SEO | WCAG 2.1 AA (Light & Dark) |
@@ -106,16 +115,18 @@ ferrous-cms version [--json]
 
 ```text
 ├── Cargo.toml
+├── schemas/                           # Draft 2020-12 JSON Schemas (theme/plugin/settings/registry/layout)
 ├── migrations/
-│   ├── sqlite/                        # SQLite 3 WAL + FTS5 migrations (0001 → 0005)
-│   └── postgres/                      # PostgreSQL 15+ GIN migrations (0001 → 0005)
+│   ├── sqlite/                        # SQLite 3 WAL + FTS5 migrations (0001 → 0005+)
+│   └── postgres/                      # PostgreSQL 15+ GIN migrations (0001 → 0005+)
 ├── crates/
 │   ├── core/                          # Dual DB (SQLx), Auth/2FA/RBAC, CMS repo, WebP/AVIF media, Webhooks, Backup/Restore
-│   ├── api/                           # Axum REST API (/api/v1/*), OpenAPI 3.1, CSRF/Origin/RateLimit/CSP middleware
+│   ├── api/                           # Axum REST API (/api/v1/*), OpenAPI 3.1, JSON Schemas, CSRF/Origin/RateLimit/CSP
 │   ├── web/                           # MiniJinja sandboxed public SSR, /p/*, /preview/*, /media/*, /robots.txt, rust-embed Admin UI
-│   ├── theme/                         # MiniJinja sandbox, ammonia sanitizer, theme manifest & child-theme engine
-│   ├── plugin-host/                   # Wasmtime 36 sandbox runtime (RAM/fuel/epoch limits), SHA-256 cache & safe ZIP installer
-│   ├── plugin-sdk/                    # Stable plugin ABI v1 & manifest SDK
+│   ├── extension-spec/                # Extension Spec v1: author.name ID, SemVer, Ed25519 signing, checksums, zip-bomb guard, schemas
+│   ├── theme/                         # MiniJinja sandbox, ammonia sanitizer, Spec v1 theme manifest & child-theme engine
+│   ├── plugin-host/                   # Wasmtime 36 sandbox runtime (RAM/fuel/epoch limits), SHA-256 cache & Spec v1 ZIP verifier
+│   ├── plugin-sdk/                    # Stable plugin ABI v1 & Spec v1 manifest SDK
 │   ├── cli/                           # `ferrous-cms` standalone & Panel-managed single production binary
 │   └── modules/                       # Toggleable site modules: news, shop, company, portfolio
 ├── admin-ui/                          # React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (dev/build only)
@@ -123,6 +134,7 @@ ferrous-cms version [--json]
 ├── plugins/                           # 3 sample Rust WASM plugins (`samples/` source + `bundled/` .wasm)
 └── docs/
     ├── architecture.md                # Full architecture & database schema reference
+    ├── extension-spec-v1.md           # FerrousCMS Extension Spec v1 (package layout, Ed25519 signing, JSON Schemas, Registry v1)
     ├── api-and-webhooks.md            # OpenAPI 3.1, HMAC webhook verification, media & backup guide
     ├── themes-and-customizer.md       # Theme engine, child themes, safe ZIP installer & Live Customizer
     ├── modules-guide.md               # News, Shop (i64 money + COD/VietQR), Company & Portfolio modules
