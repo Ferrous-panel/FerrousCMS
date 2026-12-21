@@ -38,6 +38,7 @@ indexing_slicing = "deny"
 [workspace.dependencies]
 # Core async & web
 tokio = { version = "1.45", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
 axum = { version = "0.8", features = ["macros", "multipart"] }
 axum-extra = { version = "0.10", features = ["cookie"] }
 tower = { version = "0.5", features = ["util", "limit", "timeout"] }
@@ -116,6 +117,6 @@ opt-level = 3
 
 [profile.release]
 overflow-checks = true
-lto = "thin"
-codegen-units = 1
+lto = false
+codegen-units = 8
 strip = true

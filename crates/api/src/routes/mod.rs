@@ -2,6 +2,7 @@ pub mod auth;
 pub mod backups;
 pub mod company;
 pub mod content;
+pub mod extensions;
 pub mod media;
 pub mod menus;
 pub mod openapi;

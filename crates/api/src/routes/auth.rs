@@ -2,7 +2,7 @@ use crate::auth::{
     build_clear_session_cookie, build_session_cookie, AuthenticatedSession, PartialSession,
 };
 use crate::error::ApiError;
-use crate::middleware::{verify_same_origin, ClientIp};
+use crate::middleware::{verify_same_origin_strict, ClientIp, OptionalPeer, RequestSecure};
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, Uri};
 use axum::Json;
@@ -148,15 +148,23 @@ pub struct OkResponse {
     pub csrf_token: Option<String>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn post_login(
     State(ctx): State<AppContext>,
+    OptionalPeer(peer): OptionalPeer,
     ClientIp(ip): ClientIp,
+    RequestSecure(secure_cookie): RequestSecure,
     headers: HeaderMap,
     uri: Uri,
     jar: CookieJar,
     Json(req): Json<LoginRequest>,
 ) -> Result<(CookieJar, Json<AuthStateResponse>), ApiError> {
-    if !verify_same_origin(&headers, uri.authority().map(|a| a.as_str())) {
+    if !verify_same_origin_strict(
+        peer,
+        &headers,
+        uri.authority().map(|a| a.as_str()),
+        &ctx.config,
+    ) {
         return Err(ApiError::from(CoreError::Forbidden(
             "cross-origin login request rejected".to_string(),
         )));
@@ -174,7 +182,7 @@ pub async fn post_login(
 
     let user_opt = ctx.db.find_user_by_identifier(&ident).await?;
     let Some(user_rec) = user_opt else {
-        // Equalize timing slightly via dummy hash verification to reduce user enumeration signal.
+        // Equalize timing via dummy hash verification to reduce user enumeration signal.
         let _ = hash_password(format!("dummy-{ident}")).await;
         ctx.auth_rate_limiter.record(&ip_key);
         let _ = ctx
@@ -195,6 +203,8 @@ pub async fn post_login(
     };
 
     if !user_rec.is_active {
+        // Equalize timing identically to non-existent users so disabled accounts cannot be enumerated.
+        let _ = hash_password(format!("disabled-{ident}")).await;
         ctx.auth_rate_limiter.record(&ip_key);
         return Err(ApiError::from(CoreError::Unauthorized(
             "invalid credentials".to_string(),
@@ -286,7 +296,7 @@ pub async fn post_login(
     }
 
     let public_user = ctx.db.to_public_user(user_rec).await?;
-    let cookie = build_session_cookie(raw_token, ctx.config.secure_cookie, ttl_secs);
+    let cookie = build_session_cookie(raw_token, secure_cookie, ttl_secs);
     Ok((
         jar.add(cookie),
         Json(AuthStateResponse {
@@ -306,6 +316,7 @@ pub async fn post_verify_2fa(
     State(ctx): State<AppContext>,
     partial: PartialSession,
     ClientIp(ip): ClientIp,
+    RequestSecure(secure_cookie): RequestSecure,
     jar: CookieJar,
     Json(req): Json<Verify2faRequest>,
 ) -> Result<(CookieJar, Json<Verify2faResponse>), ApiError> {
@@ -393,7 +404,7 @@ pub async fn post_verify_2fa(
         )
         .await;
 
-    let cookie = build_session_cookie(new_raw_token, ctx.config.secure_cookie, ttl_secs);
+    let cookie = build_session_cookie(new_raw_token, secure_cookie, ttl_secs);
     Ok((
         jar.add(cookie),
         Json(Verify2faResponse {
@@ -424,6 +435,7 @@ pub async fn post_logout(
     State(ctx): State<AppContext>,
     partial: PartialSession,
     ClientIp(ip): ClientIp,
+    RequestSecure(secure_cookie): RequestSecure,
     jar: CookieJar,
 ) -> Result<(CookieJar, Json<OkResponse>), ApiError> {
     ctx.db
@@ -442,7 +454,7 @@ pub async fn post_logout(
         )
         .await;
     Ok((
-        jar.add(build_clear_session_cookie(ctx.config.secure_cookie)),
+        jar.add(build_clear_session_cookie(secure_cookie)),
         Json(OkResponse {
             ok: true,
             csrf_token: None,
@@ -454,6 +466,7 @@ pub async fn post_change_password(
     State(ctx): State<AppContext>,
     auth: AuthenticatedSession,
     ClientIp(ip): ClientIp,
+    RequestSecure(secure_cookie): RequestSecure,
     headers: HeaderMap,
     jar: CookieJar,
     Json(req): Json<ChangePasswordRequest>,
@@ -511,7 +524,7 @@ pub async fn post_change_password(
         )
         .await?;
 
-    let cookie = build_session_cookie(raw_token, ctx.config.secure_cookie, ttl_secs);
+    let cookie = build_session_cookie(raw_token, secure_cookie, ttl_secs);
     Ok((
         jar.add(cookie),
         Json(OkResponse {

@@ -3,9 +3,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   ExternalLink,
+  History,
   Package,
   Power,
   Puzzle,
+  RotateCcw,
   Settings2,
   ShieldCheck,
   Trash2,
@@ -15,10 +17,12 @@ import {
   apiRequest,
   apiUpload,
   BundledPluginSummary,
+  ExtensionVersionRecord,
   PluginPermissions,
   PluginRecord,
   PluginsListResponse,
 } from '../api/client';
+import { ExtensionInstallPanel } from '../components/ExtensionInstallPanel';
 import { tr, UiLang } from '../i18n';
 
 interface Props {
@@ -41,6 +45,10 @@ export function PluginsPage({ lang }: Props) {
   // Settings drawer state
   const [editingSettings, setEditingSettings] = useState<PluginRecord | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<Record<string, unknown>>({});
+
+  // Version history / rollback state
+  const [historySlug, setHistorySlug] = useState<string | null>(null);
+  const [versions, setVersions] = useState<ExtensionVersionRecord[]>([]);
 
   const loadPlugins = useCallback(async () => {
     setLoading(true);
@@ -168,12 +176,75 @@ export function PluginsPage({ lang }: Props) {
     }
   }
 
-  async function uninstallPlugin(slug: string) {
+  async function enablePlugin(slug: string) {
     setBusySlug(slug);
     setError('');
     try {
-      await apiRequest('DELETE', `/api/v1/plugins/${slug}`);
-      setNotice(tr(lang, `Đã gỡ cài đặt plugin '${slug}' và xóa dữ liệu sandbox.`, `Uninstalled plugin '${slug}' and wiped its sandbox data.`));
+      await apiRequest<PluginRecord>('POST', `/api/v1/plugins/${slug}/enable`);
+      setNotice(
+        tr(
+          lang,
+          `Đã bật lại plugin '${slug}' (đã reset bộ đếm lỗi).`,
+          `Re-enabled plugin '${slug}' (fault counter reset).`,
+        ),
+      );
+      await loadPlugins();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Enable failed');
+    } finally {
+      setBusySlug(null);
+    }
+  }
+
+  async function openHistory(slug: string) {
+    setError('');
+    try {
+      const res = await apiRequest<{ items: ExtensionVersionRecord[] }>(
+        'GET',
+        `/api/v1/extensions/plugin/${encodeURIComponent(slug)}/versions`,
+      );
+      setVersions(res.items);
+      setHistorySlug(slug);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Load history failed');
+    }
+  }
+
+  async function rollbackPlugin(slug: string, version?: string) {
+    setBusySlug(slug);
+    setError('');
+    try {
+      const res = await apiRequest<{ version: string }>(
+        'POST',
+        `/api/v1/extensions/plugin/${encodeURIComponent(slug)}/rollback`,
+        { version: version ?? null },
+      );
+      setNotice(
+        tr(
+          lang,
+          `Đã rollback plugin '${slug}' về v${res.version} (giữ nguyên dữ liệu KV & cấu hình).`,
+          `Rolled back plugin '${slug}' to v${res.version} (KV data & settings preserved).`,
+        ),
+      );
+      setHistorySlug(null);
+      await loadPlugins();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Rollback failed');
+    } finally {
+      setBusySlug(null);
+    }
+  }
+
+  async function uninstallPlugin(slug: string, purgeData = false) {
+    setBusySlug(slug);
+    setError('');
+    try {
+      await apiRequest('DELETE', `/api/v1/plugins/${slug}?purgeData=${purgeData ? 'true' : 'false'}`);
+      setNotice(
+        purgeData
+          ? tr(lang, `Đã gỡ hoàn toàn plugin '${slug}' và xóa sạch dữ liệu sandbox/KV.`, `Uninstalled '${slug}' and permanently purged its sandbox/KV data.`)
+          : tr(lang, `Đã gỡ mã thực thi plugin '${slug}' (dữ liệu KV & cấu hình được bảo toàn an toàn).`, `Uninstalled '${slug}' binary (KV data & settings safely preserved).`),
+      );
       if (reviewing?.slug === slug) setReviewing(null);
       if (editingSettings?.slug === slug) setEditingSettings(null);
       await loadPlugins();
@@ -223,15 +294,15 @@ export function PluginsPage({ lang }: Props) {
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             {tr(
               lang,
-              'Mọi plugin chạy cách ly bằng Wasmtime với giới hạn RAM, CPU fuel và timeout; bắt buộc quản trị viên duyệt quyền trước khi kích hoạt.',
-              'All plugins execute inside an isolated Wasmtime sandbox with strict memory, CPU fuel, and timeout caps; admin permission review is required before activation.',
+              'Mọi plugin chạy cách ly bằng Wasmtime với giới hạn RAM, CPU fuel, timeout & circuit breaker tự tắt khi lỗi; xác minh chữ ký Ed25519 và duyệt quyền trước khi kích hoạt.',
+              'All plugins run inside an isolated Wasmtime sandbox with RAM/fuel/timeout caps and fault circuit breaker; Ed25519 signature verification and admin permission approval required.',
             )}
           </p>
         </div>
 
-        <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-orange-600 hover:bg-orange-700 text-white cursor-pointer">
-          <Upload className="w-4 h-4" />
-          <span>{busySlug === '__upload__' ? tr(lang, 'Đang tải…', 'Uploading…') : tr(lang, 'Tải lên Plugin .zip', 'Upload Plugin .zip')}</span>
+        <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 cursor-pointer">
+          <Upload className="w-3.5 h-3.5" />
+          <span>{busySlug === '__upload__' ? tr(lang, 'Đang tải…', 'Uploading…') : tr(lang, 'Tải nhanh .zip cũ', 'Quick .zip Upload')}</span>
           <input
             type="file"
             accept=".zip,application/zip"
@@ -241,6 +312,15 @@ export function PluginsPage({ lang }: Props) {
           />
         </label>
       </div>
+
+      <ExtensionInstallPanel
+        kind="plugin"
+        lang={lang}
+        onInstalled={async (msg) => {
+          setNotice(msg);
+          await loadPlugins();
+        }}
+      />
 
       {error && (
         <div className="p-3.5 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-sm text-red-700 dark:text-red-300">
@@ -511,6 +591,62 @@ export function PluginsPage({ lang }: Props) {
         </form>
       )}
 
+      {/* Version History & Rollback Drawer */}
+      {historySlug && (
+        <div className="rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold flex items-center gap-2">
+              <History className="w-4 h-4 text-orange-600" />
+              {tr(lang, 'Lịch sử phiên bản & Rollback:', 'Version History & Rollback:')} {historySlug}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setHistorySlug(null)}
+              className="text-xs px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+            >
+              {tr(lang, 'Đóng', 'Close')}
+            </button>
+          </div>
+          {versions.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              {tr(lang, 'Chưa có bản chụp lịch sử nào.', 'No version snapshots recorded yet.')}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {versions.map((v) => (
+                <div
+                  key={v.id}
+                  className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs"
+                >
+                  <div>
+                    <span className="font-mono font-bold">v{v.version}</span>{' '}
+                    {v.isCurrent && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-semibold">
+                        {tr(lang, 'Hiện tại', 'Current')}
+                      </span>
+                    )}{' '}
+                    <span className="font-mono text-slate-500">
+                      {v.signatureStatus} · {new Date(v.installedAt).toLocaleString()}
+                    </span>
+                  </div>
+                  {!v.isCurrent && (
+                    <button
+                      type="button"
+                      disabled={busySlug !== null}
+                      onClick={() => void rollbackPlugin(historySlug, v.version)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      {tr(lang, 'Rollback về bản này', 'Rollback')}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Installed Plugins List */}
       <section className="space-y-3">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
@@ -520,8 +656,8 @@ export function PluginsPage({ lang }: Props) {
           <div className="p-6 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-sm text-slate-500 text-center">
             {tr(
               lang,
-              'Chưa có plugin nào được cài. Bạn có thể cài 3 plugin mẫu WASM phía dưới hoặc tải lên file .zip.',
-              'No plugins installed yet. Install one of the 3 bundled sample WASM plugins below or upload a .zip package.',
+              'Chưa có plugin nào được cài. Bạn có thể cài từ bên ngoài ở trên hoặc cài 3 plugin mẫu WASM phía dưới.',
+              'No plugins installed yet. Install externally above or install one of the 3 bundled sample WASM plugins below.',
             )}
           </div>
         ) : (
@@ -529,7 +665,11 @@ export function PluginsPage({ lang }: Props) {
             {installed.map((p) => (
               <div
                 key={p.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+                className={`rounded-xl border bg-white dark:bg-slate-900 p-4 space-y-3 ${
+                  p.status === 'auto_disabled'
+                    ? 'border-red-400 dark:border-red-800'
+                    : 'border-slate-200 dark:border-slate-800'
+                }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
@@ -542,13 +682,26 @@ export function PluginsPage({ lang }: Props) {
                         className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                           p.status === 'active'
                             ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                            : p.status === 'pending_approval'
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                              : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                            : p.status === 'auto_disabled'
+                              ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                              : p.status === 'pending_approval'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
                         {p.status}
                       </span>
+                      {p.signatureStatus && (
+                        <span
+                          className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
+                            p.signatureStatus === 'verified_trusted' || p.signatureStatus === 'bundled'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                          }`}
+                        >
+                          {p.signatureStatus}
+                        </span>
+                      )}
                       {p.devOnly && (
                         <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">
                           DEV ONLY
@@ -557,13 +710,14 @@ export function PluginsPage({ lang }: Props) {
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-400">{p.description}</p>
                     <div className="text-[11px] font-mono text-slate-500">
-                      SHA-256: {p.wasmSha256.slice(0, 20)}… · Limits: {p.manifest.limits.maxMemoryMb}MB /{' '}
-                      {p.manifest.limits.maxExecutionMs}ms / {p.manifest.limits.maxFuel.toLocaleString()} fuel
+                      {p.extensionId ? `id: ${p.extensionId} · ` : ''}SHA-256: {p.wasmSha256.slice(0, 16)}… · Limits:{' '}
+                      {p.manifest.limits.maxMemoryMb}MB / {p.manifest.limits.maxExecutionMs}ms /{' '}
+                      {p.manifest.limits.maxFuel.toLocaleString()} fuel
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {p.status !== 'active' ? (
+                    {p.status === 'pending_approval' && (
                       <button
                         type="button"
                         onClick={() => openReview(p)}
@@ -572,7 +726,29 @@ export function PluginsPage({ lang }: Props) {
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         {tr(lang, 'Duyệt quyền & Bật', 'Review & Activate')}
                       </button>
-                    ) : (
+                    )}
+                    {(p.status === 'disabled' || p.status === 'auto_disabled') && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busySlug !== null}
+                          onClick={() => void enablePlugin(p.slug)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white cursor-pointer"
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                          {tr(lang, 'Bật lại', 'Enable')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openReview(p)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border border-slate-300 dark:border-slate-700 cursor-pointer"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          {tr(lang, 'Quyền', 'Perms')}
+                        </button>
+                      </>
+                    )}
+                    {p.status === 'active' && (
                       <button
                         type="button"
                         onClick={() => void disablePlugin(p.slug)}
@@ -583,6 +759,14 @@ export function PluginsPage({ lang }: Props) {
                         {tr(lang, 'Tạm dừng', 'Disable')}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => void openHistory(p.slug)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs border border-slate-300 dark:border-slate-700 cursor-pointer"
+                      title={tr(lang, 'Lịch sử & Rollback', 'Version history & rollback')}
+                    >
+                      <History className="w-3.5 h-3.5" />
+                    </button>
                     {p.manifest.settingsSchema.length > 0 && (
                       <button
                         type="button"
@@ -593,16 +777,53 @@ export function PluginsPage({ lang }: Props) {
                         {tr(lang, 'Cài đặt', 'Settings')}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => void uninstallPlugin(p.slug)}
-                      disabled={busySlug !== null}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-red-600 border border-red-200 dark:border-red-900 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {p.status !== 'uninstalled_preserved' ? (
+                      <button
+                        type="button"
+                        onClick={() => void uninstallPlugin(p.slug, false)}
+                        disabled={busySlug !== null}
+                        title={tr(lang, 'Gỡ an toàn (giữ dữ liệu KV & cài đặt)', 'Safe uninstall (keep KV & settings)')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-red-600 border border-red-200 dark:border-red-900 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {tr(lang, 'Gỡ', 'Uninstall')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void uninstallPlugin(p.slug, true)}
+                        disabled={busySlug !== null}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-red-600 text-white cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {tr(lang, 'Xóa sạch dữ liệu', 'Purge Data')}
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {p.status === 'auto_disabled' && (
+                  <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-800 text-xs text-red-800 dark:text-red-200 flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>
+                      {tr(
+                        lang,
+                        `Circuit Breaker đã tự động tắt plugin sau ${p.consecutiveFailures ?? 3} lỗi liên tiếp để bảo vệ CMS.`,
+                        `Circuit breaker automatically disabled this plugin after ${p.consecutiveFailures ?? 3} consecutive runtime faults.`,
+                      )}
+                    </span>
+                  </div>
+                )}
+
+                {p.status === 'uninstalled_preserved' && (
+                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
+                    {tr(
+                      lang,
+                      'Mã thực thi đã gỡ; dữ liệu KV & cấu hình vẫn được bảo toàn. Cài lại plugin để khôi phục hoặc bấm "Xóa sạch dữ liệu" để xóa vĩnh viễn.',
+                      'Executable removed; KV data & settings are safely preserved. Reinstall to restore or click "Purge Data" to delete permanently.',
+                    )}
+                  </div>
+                )}
 
                 {p.status === 'active' && p.approvedPermissions.routes.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">

@@ -2,6 +2,7 @@ import { ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  History,
   Monitor,
   Palette,
   RotateCcw,
@@ -15,11 +16,13 @@ import {
   apiRequest,
   apiUpload,
   CustomizerResponse,
+  ExtensionVersionRecord,
   hasPermission,
   PublicUser,
   ThemesListResponse,
   ThemeWithState,
 } from '../api/client';
+import { ExtensionInstallPanel } from '../components/ExtensionInstallPanel';
 import { tr, UiLang } from '../i18n';
 
 interface Props {
@@ -39,6 +42,8 @@ export function ThemesPage({ lang, user }: Props) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [historySlug, setHistorySlug] = useState<string | null>(null);
+  const [versions, setVersions] = useState<ExtensionVersionRecord[]>([]);
 
   const canManage =
     hasPermission(user, 'themes.manage') || hasPermission(user, 'settings.write');
@@ -162,15 +167,55 @@ export function ThemesPage({ lang, user }: Props) {
     }
   }
 
-  async function handleDelete(slug: string) {
+  async function handleDelete(slug: string, purgeData = false) {
     setError('');
     setNotice('');
     try {
-      await apiRequest('DELETE', `/api/v1/themes/${encodeURIComponent(slug)}`);
-      setNotice(tr(lang, `Đã gỡ theme '${slug}'.`, `Uninstalled theme '${slug}'.`));
+      await apiRequest(
+        'DELETE',
+        `/api/v1/themes/${encodeURIComponent(slug)}?purgeData=${purgeData ? 'true' : 'false'}`,
+      );
+      setNotice(
+        purgeData
+          ? tr(lang, `Đã gỡ hoàn toàn theme '${slug}' và xóa tùy chỉnh.`, `Uninstalled '${slug}' and purged saved customizer data.`)
+          : tr(lang, `Đã gỡ theme '${slug}' (giữ lại tùy chỉnh nếu cài lại sau).`, `Uninstalled '${slug}' (customizer settings safely preserved).`),
+      );
       await loadThemes();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Uninstall failed');
+    }
+  }
+
+  async function openHistory(slug: string) {
+    setError('');
+    try {
+      const res = await apiRequest<{ items: ExtensionVersionRecord[] }>(
+        'GET',
+        `/api/v1/extensions/theme/${encodeURIComponent(slug)}/versions`,
+      );
+      setVersions(res.items);
+      setHistorySlug(slug);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Load theme history failed');
+    }
+  }
+
+  async function handleRollback(slug: string, version?: string) {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await apiRequest<{ version: string }>(
+        'POST',
+        `/api/v1/extensions/theme/${encodeURIComponent(slug)}/rollback`,
+        { version: version ?? null },
+      );
+      setNotice(tr(lang, `Đã rollback theme '${slug}' về v${res.version}.`, `Rolled back theme '${slug}' to v${res.version}.`));
+      setHistorySlug(null);
+      await loadThemes();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Theme rollback failed');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -419,6 +464,70 @@ export function ThemesPage({ lang, user }: Props) {
         )}
       </div>
 
+      {canManage && (
+        <ExtensionInstallPanel
+          kind="theme"
+          lang={lang}
+          onInstalled={async (msg) => {
+            setNotice(msg);
+            await loadThemes();
+          }}
+        />
+      )}
+
+      {historySlug && (
+        <div className="rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold flex items-center gap-2">
+              <History className="w-4 h-4 text-orange-600" />
+              {tr(lang, 'Lịch sử phiên bản & Rollback Theme:', 'Theme Version History & Rollback:')} {historySlug}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setHistorySlug(null)}
+              className="text-xs px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+            >
+              {tr(lang, 'Đóng', 'Close')}
+            </button>
+          </div>
+          {versions.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              {tr(lang, 'Chưa có bản chụp lịch sử nào.', 'No snapshots recorded yet.')}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {versions.map((v) => (
+                <div
+                  key={v.id}
+                  className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs"
+                >
+                  <div>
+                    <span className="font-mono font-bold">v{v.version}</span>{' '}
+                    {v.isCurrent && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-semibold">
+                        {tr(lang, 'Hiện tại', 'Current')}
+                      </span>
+                    )}{' '}
+                    <span className="font-mono text-slate-500">{v.signatureStatus}</span>
+                  </div>
+                  {!v.isCurrent && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRollback(historySlug, v.version)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      {tr(lang, 'Rollback', 'Rollback')}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-sm">
           {error}
@@ -504,12 +613,22 @@ export function ThemesPage({ lang, user }: Props) {
                       {tr(lang, 'Kích hoạt', 'Activate')}
                     </button>
                   )}
+                  {canManage && !t.isBuiltin && (
+                    <button
+                      type="button"
+                      onClick={() => void openHistory(t.slug)}
+                      className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+                      title={tr(lang, 'Lịch sử & Rollback', 'Version history & rollback')}
+                    >
+                      <History className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   {canManage && !t.isBuiltin && !isActive && (
                     <button
                       type="button"
-                      onClick={() => void handleDelete(t.slug)}
+                      onClick={() => void handleDelete(t.slug, false)}
                       className="ml-auto p-1.5 rounded-lg border border-red-200 text-red-600 cursor-pointer"
-                      title={tr(lang, 'Gỡ theme', 'Uninstall theme')}
+                      title={tr(lang, 'Gỡ an toàn (giữ tùy chỉnh)', 'Safe uninstall (keep settings)')}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

@@ -62,12 +62,17 @@ pub async fn download_backup(
 ) -> Result<Response, ApiError> {
     auth.require_permission("backups.manage")?;
     let clean_name = validate_backup_filename(&filename)?;
-    let path = resolve_backup_file(&ctx.config.data_dir, &clean_name)?;
-    let bytes = tokio::fs::read(&path)
+    let data_dir = ctx.config.data_dir.clone();
+    let name_c = clean_name.clone();
+    let path = tokio::task::spawn_blocking(move || resolve_backup_file(&data_dir, &name_c))
+        .await
+        .map_err(|_| CoreError::Internal("resolve backup task failed".into()))??;
+    let file = tokio::fs::File::open(&path)
         .await
         .map_err(|_| CoreError::NotFound("backup archive not found".to_string()))?;
+    let stream = tokio_util::io::ReaderStream::with_capacity(file, 64 * 1024);
 
-    let mut resp = Response::new(axum::body::Body::from(bytes));
+    let mut resp = Response::new(axum::body::Body::from_stream(stream));
     resp.headers_mut().insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/zstd"),
@@ -88,7 +93,11 @@ pub async fn post_restore_backup(
 ) -> Result<Json<BackupManifest>, ApiError> {
     auth.require_permission("backups.manage")?;
     let clean_name = validate_backup_filename(&filename)?;
-    let path = resolve_backup_file(&ctx.config.data_dir, &clean_name)?;
+    let data_dir = ctx.config.data_dir.clone();
+    let name_c = clean_name.clone();
+    let path = tokio::task::spawn_blocking(move || resolve_backup_file(&data_dir, &name_c))
+        .await
+        .map_err(|_| CoreError::Internal("resolve backup task failed".into()))??;
     let manifest = restore_backup(&ctx, path).await?;
 
     ctx.db
@@ -114,7 +123,11 @@ pub async fn delete_backup(
 ) -> Result<Json<BackupDeleteResponse>, ApiError> {
     auth.require_permission("backups.manage")?;
     let clean_name = validate_backup_filename(&filename)?;
-    let path = resolve_backup_file(&ctx.config.data_dir, &clean_name)?;
+    let data_dir = ctx.config.data_dir.clone();
+    let name_c = clean_name.clone();
+    let path = tokio::task::spawn_blocking(move || resolve_backup_file(&data_dir, &name_c))
+        .await
+        .map_err(|_| CoreError::Internal("resolve backup task failed".into()))??;
     tokio::fs::remove_file(&path)
         .await
         .map_err(|e| CoreError::Internal(format!("remove backup failed: {e}")))?;

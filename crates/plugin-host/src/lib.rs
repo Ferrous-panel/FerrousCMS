@@ -711,9 +711,14 @@ struct SandboxState {
     kv_snapshot: BTreeMap<String, Value>,
     staged_kv_writes: Vec<PluginKvWrite>,
     fs_root: Option<PathBuf>,
+    log_count: usize,
 }
 
 const MAX_CACHED_MODULES: usize = 64;
+const MAX_PLUGIN_LOG_CALLS: usize = 32;
+const MAX_PLUGIN_KV_WRITES_PER_INVOKE: usize = 64;
+const MAX_PLUGIN_FS_FILES: usize = 64;
+const MAX_PLUGIN_FS_TOTAL_BYTES: u64 = 16 * 1024 * 1024; // 16 MiB per-plugin quota
 
 /// Shared Wasmtime engine with a lightweight 25ms epoch ticker for deterministic wall-clock interruption
 /// and a bounded SHA-256 cache of compiled `wasmtime::Module` instances.
@@ -836,6 +841,7 @@ impl PluginRuntime {
             kv_snapshot,
             staged_kv_writes: Vec::new(),
             fs_root,
+            log_count: 0,
         };
 
         let mut store = Store::new(&self.engine, state);
@@ -920,7 +926,7 @@ impl PluginRuntime {
             PluginHostError::ExecutionFailed(format!("invalid JSON returned by plugin: {e}"))
         })?;
 
-        // Enforce kv_storage capability on declarative kv_writes
+        // Enforce kv_storage capability & write count cap on declarative kv_writes
         let mut all_kv_writes = std::mem::take(&mut store.data_mut().staged_kv_writes);
         if !response.kv_writes.is_empty() {
             if !approved.kv_storage {
@@ -929,6 +935,11 @@ impl PluginRuntime {
                 ));
             }
             for w in response.kv_writes.drain(..) {
+                if all_kv_writes.len() >= MAX_PLUGIN_KV_WRITES_PER_INVOKE {
+                    return Err(PluginHostError::ExecutionFailed(
+                        "plugin exceeded maximum kv_writes per invocation".to_string(),
+                    ));
+                }
                 let encoded_len = serde_json::to_vec(&w.value).map(|v| v.len()).unwrap_or(0);
                 if w.key.is_empty() || w.key.len() > 128 || encoded_len > MAX_PLUGIN_KV_VALUE_BYTES
                 {
@@ -1025,6 +1036,10 @@ fn register_host_imports(linker: &mut Linker<SandboxState>) -> Result<(), Plugin
             "ferrous_host",
             "log",
             |mut caller: Caller<'_, SandboxState>, level: i32, ptr: i32, len: i32| {
+                if caller.data().log_count >= MAX_PLUGIN_LOG_CALLS {
+                    return;
+                }
+                caller.data_mut().log_count = caller.data().log_count.saturating_add(1);
                 if let Some(msg) = read_guest_string(&mut caller, ptr, len, 512) {
                     let slug = caller.data().slug.clone();
                     match level {
@@ -1080,6 +1095,9 @@ fn register_host_imports(linker: &mut Linker<SandboxState>) -> Result<(), Plugin
              -> i32 {
                 if !caller.data().approved.kv_storage {
                     return -1;
+                }
+                if caller.data().staged_kv_writes.len() >= MAX_PLUGIN_KV_WRITES_PER_INVOKE {
+                    return -4;
                 }
                 let Some(key) = read_guest_string(&mut caller, key_ptr, key_len, 128) else {
                     return -3;
@@ -1180,6 +1198,29 @@ fn register_host_imports(linker: &mut Linker<SandboxState>) -> Result<(), Plugin
                 let Some(path) = resolve_sandbox_file(&root, &rel) else {
                     return -1;
                 };
+                // Enforce per-plugin directory file count & total disk quota (<= 64 files, <= 16 MiB).
+                let existing_is_file = path.is_file();
+                let existing_len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                let (mut file_count, mut dir_bytes) = (0usize, 0u64);
+                if let Ok(rd) = std::fs::read_dir(&root) {
+                    for ent in rd.flatten() {
+                        if let Ok(meta) = std::fs::symlink_metadata(ent.path()) {
+                            if meta.is_file() {
+                                file_count = file_count.saturating_add(1);
+                                dir_bytes = dir_bytes.saturating_add(meta.len());
+                            }
+                        }
+                    }
+                }
+                if !existing_is_file && file_count >= MAX_PLUGIN_FS_FILES {
+                    return -4;
+                }
+                let next_total = dir_bytes
+                    .saturating_sub(existing_len)
+                    .saturating_add(u64::try_from(buf.len()).unwrap_or(0));
+                if next_total > MAX_PLUGIN_FS_TOTAL_BYTES {
+                    return -4;
+                }
                 if std::fs::write(&path, &buf).is_err() {
                     return -3;
                 }

@@ -135,9 +135,10 @@ impl RateLimiter {
     /// Checks whether the key is currently rate-limited without adding a failure attempt.
     pub fn check(&self, key: &str) -> Result<(), CoreError> {
         let now = Instant::now();
-        let Ok(mut map) = self.buckets.lock() else {
-            return Ok(());
-        };
+        let mut map = self
+            .buckets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(entry) = map.get_mut(key) {
             entry
                 .timestamps
@@ -155,9 +156,10 @@ impl RateLimiter {
     /// Records a failed attempt or rate-counted action for `key`.
     pub fn record(&self, key: &str) {
         let now = Instant::now();
-        let Ok(mut map) = self.buckets.lock() else {
-            return;
-        };
+        let mut map = self
+            .buckets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if map.len() >= self.max_keys {
             map.retain(|_, v| {
                 v.timestamps
@@ -180,8 +182,10 @@ impl RateLimiter {
     }
 
     pub fn clear(&self, key: &str) {
-        if let Ok(mut map) = self.buckets.lock() {
-            map.remove(key);
-        }
+        let mut map = self
+            .buckets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        map.remove(key);
     }
 }

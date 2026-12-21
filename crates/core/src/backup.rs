@@ -2,7 +2,6 @@ use crate::cms_models::{BackupFileEntry, BackupManifest, BackupSummary};
 use crate::db::DbPool;
 use crate::error::CoreError;
 use crate::models::CMS_VERSION;
-use crate::security::sha256_hex;
 use crate::AppContext;
 use chrono::Utc;
 use std::fs::File;
@@ -300,6 +299,13 @@ pub async fn restore_backup(
     let db_url = ctx.config.database_url.clone();
     let is_sqlite = matches!(ctx.db, DbPool::Sqlite(_));
 
+    if let DbPool::Sqlite(pool) = &ctx.db {
+        // Flush and truncate active WAL frames before replacing the underlying SQLite file.
+        let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(pool)
+            .await;
+    }
+
     tokio::task::spawn_blocking(move || {
         restore_backup_blocking(&data_dir, &archive_path, is_sqlite, &db_url)
     })
@@ -327,7 +333,7 @@ fn restore_backup_blocking(
         let mut total_bytes = 0u64;
 
         for entry_res in archive.entries()? {
-            let mut entry = entry_res?;
+            let entry = entry_res?;
             entry_count = entry_count.saturating_add(1);
             if entry_count > MAX_ARCHIVE_ENTRIES {
                 return Err(CoreError::Validation(
@@ -343,11 +349,11 @@ fn restore_backup_blocking(
             }
             let rel_path = entry.path()?.into_owned();
             validate_safe_archive_rel_path(&rel_path)?;
-            let sz = entry.header().size()?;
-            total_bytes = total_bytes
-                .checked_add(sz)
-                .ok_or_else(|| CoreError::Validation("archive size overflow".to_string()))?;
-            if total_bytes > MAX_RESTORE_UNCOMPRESSED_BYTES {
+            let header_sz = entry.header().size()?;
+            if total_bytes
+                .checked_add(header_sz)
+                .is_none_or(|sum| sum > MAX_RESTORE_UNCOMPRESSED_BYTES)
+            {
                 return Err(CoreError::Validation(
                     "backup archive exceeds maximum uncompressed size limit".to_string(),
                 ));
@@ -359,9 +365,16 @@ fn restore_backup_blocking(
                 if let Some(parent) = dst.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                let mut buf = Vec::new();
-                entry.read_to_end(&mut buf)?;
-                std::fs::write(&dst, &buf)?;
+                let remaining = MAX_RESTORE_UNCOMPRESSED_BYTES.saturating_sub(total_bytes);
+                let mut out_file = File::create(&dst)?;
+                let mut limited = entry.take(remaining.saturating_add(1));
+                let written = std::io::copy(&mut limited, &mut out_file)?;
+                if written > remaining {
+                    return Err(CoreError::Validation(
+                        "backup archive actual uncompressed stream exceeds size limit".to_string(),
+                    ));
+                }
+                total_bytes = total_bytes.saturating_add(written);
             }
         }
 
@@ -386,7 +399,7 @@ fn restore_backup_blocking(
                 )));
             }
             let (_, actual_sha) = file_size_and_sha256(&fpath)?;
-            if actual_sha != item.sha256 {
+            if !crate::security::ct_eq_str(&actual_sha, &item.sha256) {
                 return Err(CoreError::Validation(format!(
                     "SHA-256 checksum mismatch for '{}'",
                     item.path
@@ -408,6 +421,11 @@ fn restore_backup_blocking(
             if let Some(db_file) = sqlite_file_path_from_url(db_url) {
                 let tmp_db = db_file.with_extension("sqlite3.restoring");
                 std::fs::copy(&staged_sqlite, &tmp_db)?;
+                // Remove stale WAL and SHM files so SQLite never replays old WAL frames onto the restored DB!
+                let wal_path = PathBuf::from(format!("{}-wal", db_file.display()));
+                let shm_path = PathBuf::from(format!("{}-shm", db_file.display()));
+                let _ = std::fs::remove_file(&wal_path);
+                let _ = std::fs::remove_file(&shm_path);
                 std::fs::rename(&tmp_db, &db_file)?;
             }
         }
@@ -472,9 +490,21 @@ fn sqlite_file_path_from_url(url: &str) -> Option<PathBuf> {
 }
 
 fn file_size_and_sha256(path: &Path) -> Result<(u64, String), CoreError> {
+    use sha2::{Digest as _, Sha256};
+
     let mut f = File::open(path)?;
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf)?;
-    let size = u64::try_from(buf.len()).unwrap_or(0);
-    Ok((size, sha256_hex(&buf)))
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut total: u64 = 0;
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        if let Some(chunk) = buf.get(..n) {
+            hasher.update(chunk);
+        }
+        total = total.saturating_add(u64::try_from(n).unwrap_or(0));
+    }
+    Ok((total, hex::encode(hasher.finalize())))
 }

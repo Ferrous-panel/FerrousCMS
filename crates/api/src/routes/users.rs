@@ -96,6 +96,10 @@ pub async fn list_users(
     Ok(Json(users))
 }
 
+fn is_super_admin_roles(roles: &[String]) -> bool {
+    roles.iter().any(|r| r == "super_admin")
+}
+
 pub async fn create_user(
     State(ctx): State<AppContext>,
     auth: AuthenticatedSession,
@@ -103,6 +107,11 @@ pub async fn create_user(
     Json(req): Json<CreateUserRequest>,
 ) -> Result<(StatusCode, Json<PublicUser>), ApiError> {
     auth.require_permission("users.manage")?;
+    if !is_super_admin_roles(&auth.user.roles) && is_super_admin_roles(&req.roles) {
+        return Err(ApiError::from(CoreError::Forbidden(
+            "only a super_admin may assign the super_admin role".to_string(),
+        )));
+    }
     validate_password(&req.password)?;
     let password_hash = hash_password(req.password).await?;
     let created = ctx
@@ -142,6 +151,23 @@ pub async fn update_user(
     Json(req): Json<UpdateUserRequest>,
 ) -> Result<Json<PublicUser>, ApiError> {
     auth.require_permission("users.manage")?;
+    let caller_is_super = is_super_admin_roles(&auth.user.roles);
+    if !caller_is_super {
+        if let Some(ref roles) = req.roles {
+            if is_super_admin_roles(roles) {
+                return Err(ApiError::from(CoreError::Forbidden(
+                    "only a super_admin may assign the super_admin role".to_string(),
+                )));
+            }
+        }
+        if let Some(existing) = ctx.db.get_public_user(&target_id).await? {
+            if is_super_admin_roles(&existing.roles) {
+                return Err(ApiError::from(CoreError::Forbidden(
+                    "only a super_admin may modify a super_admin account".to_string(),
+                )));
+            }
+        }
+    }
     let updated = ctx
         .db
         .update_user(
@@ -187,6 +213,15 @@ pub async fn reset_user_password(
         .get_user_by_id(&target_id)
         .await?
         .ok_or_else(|| ApiError::from(CoreError::NotFound("user not found".to_string())))?;
+    if !is_super_admin_roles(&auth.user.roles) {
+        if let Some(target_pub) = ctx.db.get_public_user(&target.id).await? {
+            if is_super_admin_roles(&target_pub.roles) {
+                return Err(ApiError::from(CoreError::Forbidden(
+                    "only a super_admin may reset a super_admin password".to_string(),
+                )));
+            }
+        }
+    }
 
     let hash = hash_password(req.new_password).await?;
     ctx.db.update_user_password(&target.id, &hash, true).await?;
@@ -218,6 +253,15 @@ pub async fn delete_user(
         .get_user_by_id(&target_id)
         .await?
         .ok_or_else(|| ApiError::from(CoreError::NotFound("user not found".to_string())))?;
+    if !is_super_admin_roles(&auth.user.roles) {
+        if let Some(target_pub) = ctx.db.get_public_user(&target.id).await? {
+            if is_super_admin_roles(&target_pub.roles) {
+                return Err(ApiError::from(CoreError::Forbidden(
+                    "only a super_admin may delete a super_admin account".to_string(),
+                )));
+            }
+        }
+    }
 
     ctx.db.delete_user(&target_id, &auth.user.id).await?;
 

@@ -292,6 +292,50 @@ pub async fn install_theme_from_zip(
         ))
     })?;
 
+    // Enforce global signed-extension security policy on the legacy theme upload endpoint too.
+    let policy = ctx.db.get_extension_policy().await;
+    let trusted_keys: Vec<_> = ctx
+        .db
+        .list_trusted_signing_keys()
+        .await?
+        .into_iter()
+        .map(
+            |r| ferrous_cms_core::ferrous_cms_extension_spec::crypto::TrustedSigningKey {
+                key_id: r.key_id,
+                label: r.label,
+                public_key: r.public_key,
+            },
+        )
+        .collect();
+    let data_dir_chk = ctx.config.data_dir.clone();
+    let raw_chk = raw.clone();
+    let inspected = tokio::task::spawn_blocking(move || {
+        ferrous_cms_theme::inspect_theme_zip(
+            &data_dir_chk,
+            &raw_chk,
+            ferrous_cms_core::models::CMS_VERSION,
+            &trusted_keys,
+        )
+    })
+    .await
+    .map_err(|_| CoreError::Internal("theme inspect task failed".into()))?
+    .map_err(map_theme_err)?;
+
+    use ferrous_cms_core::ferrous_cms_extension_spec::crypto::SignatureStatus;
+    if inspected.signature.status == SignatureStatus::Invalid {
+        return Err(ApiError::from(CoreError::Forbidden(
+            "cannot install theme with invalid signature or checksum".to_string(),
+        )));
+    }
+    if policy.require_signed_extensions
+        && inspected.signature.status != SignatureStatus::VerifiedTrusted
+    {
+        return Err(ApiError::from(CoreError::Forbidden(
+            "site policy requires trusted Ed25519 signed extensions (requireSignedExtensions=true)"
+                .to_string(),
+        )));
+    }
+
     let data_dir = ctx.config.data_dir.clone();
     let summary = tokio::task::spawn_blocking(move || install_theme_zip(&data_dir, &raw))
         .await
@@ -313,11 +357,19 @@ pub async fn install_theme_from_zip(
     Ok((StatusCode::CREATED, Json(summary)))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UninstallThemeQuery {
+    #[serde(default)]
+    pub purge_data: bool,
+}
+
 pub async fn uninstall_theme(
     State(ctx): State<AppContext>,
     auth: AuthenticatedSession,
     ClientIp(ip): ClientIp,
     Path(slug): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<UninstallThemeQuery>,
 ) -> Result<Json<ThemeStatusResponse>, ApiError> {
     auth.require_any_permission(&["themes.manage", "settings.write"])?;
     let settings = ctx.db.get_site_settings(&ctx.config.public_url).await?;
@@ -334,7 +386,11 @@ pub async fn uninstall_theme(
         .map_err(|_| CoreError::Internal("delete theme task failed".into()))?
         .map_err(map_theme_err)?;
 
-    let _ = ctx.db.reset_theme_customizer_values(&slug).await;
+    let _ = ctx.db.mark_theme_uninstalled(&slug, q.purge_data).await;
+    if q.purge_data {
+        let _ = ctx.db.reset_theme_customizer_values(&slug).await;
+        let _ = ctx.db.delete_extension_versions("theme", &slug).await;
+    }
     ctx.db
         .append_audit_log(
             Some(&auth.user.id),
@@ -343,7 +399,7 @@ pub async fn uninstall_theme(
             "theme.deleted",
             "theme",
             &slug,
-            json!({}),
+            json!({ "purgeData": q.purge_data }),
         )
         .await?;
 

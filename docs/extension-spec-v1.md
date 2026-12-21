@@ -121,3 +121,25 @@ checksums_sha256=<sha256_hex_of_CHECKSUMS.sha256>\n
 ## 5. External Registry Index Protocol (`index.json`)
 
 Third-party repositories can expose an HTTPS `index.json` conforming to `schemas/registry-index.v1.schema.json`. Optionally, the registry operator signs `FERROUS-REGISTRY-INDEX-V1\n<sha256(index_without_signature)>\n` with Ed25519 so FerrousCMS verifies the index against the pinned public key when syncing.
+
+---
+
+## 6. External Installation Lifecycle & Runtime Protections
+
+All external installs (`.zip` upload, HTTPS URL, GitHub Release, or External Registry) follow a strict **2-step Inspect → Commit** flow:
+
+1. **SSRF-Safe Fetching**: Remote URLs and registries enforce `https://`, DNS-pin every redirect hop (max 3 hops), and reject loopback, RFC1918, CGNAT, link-local, and cloud metadata IPs before connecting. GitHub Release fetches are restricted to official GitHub hostnames (`api.github.com`, `github.com`, `*.githubusercontent.com`).
+2. **Pre-Install Staging Inspection** (`POST /api/v1/extensions/inspect-upload`, `POST /api/v1/extensions/inspect-source`):
+   - Validates ZIP structure, zip-slip/symlink/compression-ratio guards, manifest schema, SemVer CMS/ABI compatibility, missing dependencies, and Ed25519 cryptographic signature against `trusted_signing_keys`.
+   - Returns README, LICENSE, preview image URLs (`/api/v1/extensions/staging/{stageId}/preview/*`), risk classification (`low` / `medium` / `high`), and a **permission diff** against any currently installed version.
+   - Unsigned packages display a prominent warning and require explicit `acknowledgeUnsigned = true` (or are hard-blocked with HTTP `403` when `requireSignedExtensions = true` in Settings).
+3. **Atomic Commit, Version History & 1-Click Rollback**:
+   - `POST /api/v1/extensions/commit/{stageId}` atomically swaps the extension directory and retains snapshots of up to 5 previous versions under `.history/<slug>/`.
+   - `GET /api/v1/extensions/{kind}/{slug}/versions` lists installed versions; `POST /api/v1/extensions/{kind}/{slug}/rollback` restores a previous version without touching theme customizer values, plugin settings, or `plugin_kv`.
+4. **Safe Non-Destructive Uninstall**:
+   - Default `DELETE /api/v1/plugins/{slug}` and `DELETE /api/v1/themes/{slug}` use `?purgeData=false`, removing executable/template files while preserving settings, customizer tokens, and `plugin_kv`.
+   - Passing `?purgeData=true` permanently purges all stored extension data and version snapshots.
+5. **Plugin Fault Circuit Breaker**:
+   - Every WASM trap, fuel exhaustion, OOM, or epoch timeout increments `consecutive_failures` and `total_failures`.
+   - Reaching `circuitBreakerThreshold` (default `3`, configurable `1..=20` in `PUT /api/v1/extensions/policy`) automatically transitions the plugin to `status = "auto_disabled"`, logs `plugin.auto_disabled` to the audit log, and stops dispatching calls until an administrator inspects and re-enables it via `POST /api/v1/plugins/{slug}/enable`.
+

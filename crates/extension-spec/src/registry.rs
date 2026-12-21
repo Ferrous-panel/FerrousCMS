@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::crypto::{parse_ed25519_public_key, sha256_hex, verify_raw_message};
+use crate::crypto::{parse_ed25519_public_key, sha256_hex, sign_raw_message, verify_raw_message};
 use crate::{
     validate_extension_id, validate_semver, ExtensionKind, SpecError, EXTENSION_SPEC_VERSION,
 };
@@ -68,8 +68,16 @@ pub struct RegistryIndex {
     pub extensions: Vec<RegistryExtensionEntry>,
 }
 
-/// Validates a parsed external Registry `index.json` against Spec v1 constraints.
+/// Validates a parsed external Registry `index.json` against Spec v1 constraints (`https://` required).
 pub fn validate_registry_index(index: &RegistryIndex) -> Result<(), SpecError> {
+    validate_registry_index_with_options(index, false)
+}
+
+/// Validates a Registry `index.json`; `allow_http_for_test` MUST always be `false` in production.
+pub fn validate_registry_index_with_options(
+    index: &RegistryIndex,
+    allow_http_for_test: bool,
+) -> Result<(), SpecError> {
     if index.spec_version != EXTENSION_SPEC_VERSION {
         return Err(SpecError::InvalidManifest(format!(
             "unsupported registry specVersion {}; expected {EXTENSION_SPEC_VERSION}",
@@ -96,7 +104,9 @@ pub fn validate_registry_index(index: &RegistryIndex) -> Result<(), SpecError> {
         }
         for rel in &ext.releases {
             validate_semver(&rel.version)?;
-            if !rel.download_url.starts_with("https://") {
+            let scheme_ok = rel.download_url.starts_with("https://")
+                || (allow_http_for_test && rel.download_url.starts_with("http://127.0.0.1:"));
+            if !scheme_ok {
                 return Err(SpecError::Security(format!(
                     "registry release '{}@{}' downloadUrl must use https://",
                     ext.id, rel.version
@@ -122,6 +132,21 @@ pub fn registry_index_signing_message(index: &RegistryIndex) -> Result<Vec<u8>, 
         .map_err(|e| SpecError::Integrity(format!("serialize registry index: {e}")))?;
     let digest = sha256_hex(&body);
     Ok(format!("{REGISTRY_SIG_DOMAIN}\n{digest}\n").into_bytes())
+}
+
+/// Signs a `RegistryIndex` with an Ed25519 secret key (producing a `RegistrySignature`).
+pub fn sign_registry_index(
+    index: &RegistryIndex,
+    secret_key_raw: &str,
+) -> Result<RegistrySignature, SpecError> {
+    let msg = registry_index_signing_message(index)?;
+    let (key_id, public_key, sig) = sign_raw_message(&msg, secret_key_raw)?;
+    Ok(RegistrySignature {
+        algorithm: "ed25519".to_string(),
+        key_id,
+        public_key,
+        sig,
+    })
 }
 
 /// Verifies a signed `RegistryIndex` against an expected Ed25519 public key configured on the registry.

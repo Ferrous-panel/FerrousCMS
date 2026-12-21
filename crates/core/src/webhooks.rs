@@ -103,13 +103,34 @@ fn is_forbidden_v6(ip: Ipv6Addr) -> bool {
     if let Some(mapped) = ip.to_ipv4_mapped() {
         return is_forbidden_v4(mapped);
     }
-    let seg0 = ip.segments().first().copied().unwrap_or(0);
+    if let Some(compat) = ip.to_ipv4() {
+        return is_forbidden_v4(compat);
+    }
+    let segs = ip.segments();
+    let seg0 = segs.first().copied().unwrap_or(0);
+    let seg1 = segs.get(1).copied().unwrap_or(0);
+    let seg2 = segs.get(2).copied().unwrap_or(0);
     ip.is_loopback()
         || ip.is_unspecified()
         || ip.is_multicast()
         || (seg0 & 0xfe00) == 0xfc00 // Unique local fc00::/7
         || (seg0 & 0xffc0) == 0xfe80 // Link-local fe80::/10
+        || (seg0 == 0x0064 && seg1 == 0xff9b && (seg2 == 0x0000 || seg2 == 0x0001)) // NAT64 64:ff9b::/96 & 64:ff9b:1::/48
+        || (seg0 == 0x0100 && seg1 == 0x0000) // Discard 100::/64
+        || (seg0 == 0x2001 && seg1 == 0x0db8) // Documentation 2001:db8::/32
+        || (seg0 == 0x2001 && seg1 == 0x0000) // Teredo 2001::/32
+        || (seg0 == 0x2001 && seg1 == 0x0002) // Benchmarking 2001:2::/48
+        || seg0 == 0x2002 // 6to4 2002::/16 (can tunnel private IPv4)
 }
+
+static WEBHOOK_CONCURRENCY: std::sync::OnceLock<tokio::sync::Semaphore> =
+    std::sync::OnceLock::new();
+
+fn webhook_semaphore() -> &'static tokio::sync::Semaphore {
+    WEBHOOK_CONCURRENCY.get_or_init(|| tokio::sync::Semaphore::new(16))
+}
+
+const MAX_WEBHOOK_SNIPPET_BYTES: usize = 4096;
 
 /// Computes `sha256=<hex>` HMAC-SHA256 signature for a webhook payload body.
 pub fn sign_webhook_payload(secret: &[u8], payload: &[u8]) -> Result<String, CoreError> {
@@ -194,6 +215,7 @@ pub async fn deliver_webhook_now(
     };
 
     let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .resolve_to_addrs(&host, &pinned_addrs)
@@ -215,13 +237,24 @@ pub async fn deliver_webhook_now(
             .await;
 
         match send_res {
-            Ok(resp) => {
+            Ok(mut resp) => {
                 let code = i64::from(resp.status().as_u16());
                 let ok = resp.status().is_success();
-                let snippet: String = resp
-                    .text()
-                    .await
-                    .unwrap_or_default()
+                let mut raw_buf = Vec::new();
+                while let Ok(Some(chunk)) = resp.chunk().await {
+                    let remaining = MAX_WEBHOOK_SNIPPET_BYTES.saturating_sub(raw_buf.len());
+                    if remaining == 0 {
+                        break;
+                    }
+                    let take_len = chunk.len().min(remaining);
+                    if let Some(slice) = chunk.get(..take_len) {
+                        raw_buf.extend_from_slice(slice);
+                    }
+                    if raw_buf.len() >= MAX_WEBHOOK_SNIPPET_BYTES {
+                        break;
+                    }
+                }
+                let snippet: String = String::from_utf8_lossy(&raw_buf)
                     .chars()
                     .take(300)
                     .collect();
@@ -271,9 +304,13 @@ pub async fn deliver_webhook_now(
     Ok((last_status, last_snippet))
 }
 
-/// Fires an event asynchronously to all active webhooks subscribed to `event_name`.
+/// Fires an event asynchronously to all active webhooks subscribed to `event_name`
+/// under a bounded concurrency semaphore to prevent outbound connection storms.
 pub fn dispatch_webhook_event(ctx: AppContext, event_name: &'static str, data: Value) {
     tokio::spawn(async move {
+        let Ok(_permit) = webhook_semaphore().acquire().await else {
+            return;
+        };
         let Ok(hooks) = ctx.db.list_active_webhooks_for_event(event_name).await else {
             return;
         };

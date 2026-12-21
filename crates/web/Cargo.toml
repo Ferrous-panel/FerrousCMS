@@ -29,6 +29,7 @@ anyhow = { workspace = true }
 http-body-util = "0.1"
 image = { workspace = true }
 rand = { workspace = true }
+sqlx = { workspace = true }
 tower = { workspace = true }
 uuid = { workspace = true }
 wat = "1"

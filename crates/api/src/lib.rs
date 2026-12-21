@@ -244,7 +244,7 @@ pub fn api_v1_router() -> Router<AppContext> {
             "/backups/{filename}",
             delete(routes::backups::delete_backup),
         )
-        // WebAssembly Plugins (Wasmtime Sandbox + Permission Approval)
+        // WebAssembly Plugins (Wasmtime Sandbox + Permission Approval + Circuit Breaker)
         .route("/plugins", get(routes::plugins::list_plugins))
         .route(
             "/plugins/capabilities",
@@ -259,6 +259,10 @@ pub fn api_v1_router() -> Router<AppContext> {
             post(routes::plugins::approve_plugin),
         )
         .route(
+            "/plugins/{slug}/enable",
+            post(routes::plugins::enable_plugin),
+        )
+        .route(
             "/plugins/{slug}/disable",
             post(routes::plugins::disable_plugin),
         )
@@ -267,10 +271,64 @@ pub fn api_v1_router() -> Router<AppContext> {
             put(routes::plugins::update_plugin_settings),
         )
         .route("/plugins/{slug}", delete(routes::plugins::uninstall_plugin))
+        // Extension Ecosystem (Spec v1): External Install, Trust Keys, Registries, Rollback
+        .route(
+            "/extensions/policy",
+            get(routes::extensions::get_extension_policy)
+                .put(routes::extensions::put_extension_policy),
+        )
+        .route(
+            "/extensions/trusted-keys",
+            get(routes::extensions::list_trusted_keys).post(routes::extensions::add_trusted_key),
+        )
+        .route(
+            "/extensions/trusted-keys/{id}",
+            delete(routes::extensions::delete_trusted_key),
+        )
+        .route(
+            "/extensions/registries",
+            get(routes::extensions::list_registries).post(routes::extensions::create_registry),
+        )
+        .route(
+            "/extensions/registries/{id}/sync",
+            post(routes::extensions::sync_registry),
+        )
+        .route(
+            "/extensions/registries/{id}",
+            delete(routes::extensions::delete_registry),
+        )
+        .route(
+            "/extensions/inspect-source",
+            post(routes::extensions::inspect_external_source),
+        )
+        .route(
+            "/extensions/staging/{stage_id}/preview/{*path}",
+            get(routes::extensions::get_staged_preview_asset),
+        )
+        .route(
+            "/extensions/commit/{stage_id}",
+            post(routes::extensions::commit_staged_extension),
+        )
+        .route(
+            "/extensions/{kind}/{slug}/versions",
+            get(routes::extensions::list_extension_versions),
+        )
+        .route(
+            "/extensions/{kind}/{slug}/rollback",
+            post(routes::extensions::rollback_extension),
+        )
         .layer(DefaultBodyLimit::max(1024 * 1024));
+
+    let ext_upload_router = Router::new()
+        .route(
+            "/extensions/inspect-upload",
+            post(routes::extensions::inspect_uploaded_extension),
+        )
+        .layer(DefaultBodyLimit::max(13 * 1024 * 1024));
 
     json_router
         .merge(media_upload_router)
         .merge(theme_upload_router)
         .merge(plugin_upload_router)
+        .merge(ext_upload_router)
 }

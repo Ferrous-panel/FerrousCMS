@@ -49,6 +49,108 @@ pub async fn get_openapi_json() -> Json<Value> {
     );
     add_path(
         &mut paths,
+        "/extensions/policy",
+        &[
+            (
+                "get",
+                "Extension Spec v1",
+                "Read extension signing & circuit-breaker policy",
+            ),
+            (
+                "put",
+                "Extension Spec v1",
+                "Update extension signing & circuit-breaker policy",
+            ),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/extensions/trusted-keys",
+        &[
+            (
+                "get",
+                "Extension Spec v1",
+                "List trusted Ed25519 publisher signing keys",
+            ),
+            (
+                "post",
+                "Extension Spec v1",
+                "Add a trusted Ed25519 publisher signing key",
+            ),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/extensions/registries",
+        &[
+            (
+                "get",
+                "Extension Spec v1",
+                "List user-added external HTTPS extension registries",
+            ),
+            (
+                "post",
+                "Extension Spec v1",
+                "Add an external HTTPS extension registry",
+            ),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/extensions/registries/{id}/sync",
+        &[(
+            "post",
+            "Extension Spec v1",
+            "Sync & verify external registry index.json (SSRF-guarded)",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/extensions/inspect-upload",
+        &[(
+            "post",
+            "Extension Spec v1",
+            "Stage & inspect uploaded .zip extension before approval",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/extensions/inspect-source",
+        &[(
+            "post",
+            "Extension Spec v1",
+            "Stage & inspect extension from HTTPS URL, GitHub Release, or Registry",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/extensions/commit/{stage_id}",
+        &[(
+            "post",
+            "Extension Spec v1",
+            "Commit approved staged extension with rollback snapshot",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/extensions/{kind}/{slug}/versions",
+        &[(
+            "get",
+            "Extension Spec v1",
+            "List installed version history & rollback snapshots",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/extensions/{kind}/{slug}/rollback",
+        &[(
+            "post",
+            "Extension Spec v1",
+            "Atomically roll back theme or plugin to a previous version",
+        )],
+    );
+    add_path(
+        &mut paths,
         "/setup/status",
         &[("get", "Setup", "Check first-run installation status")],
     );

@@ -1,6 +1,6 @@
 use crate::auth::AuthenticatedSession;
 use crate::error::ApiError;
-use crate::middleware::{verify_same_origin, ClientIp};
+use crate::middleware::{verify_same_origin_strict, ClientIp, OptionalPeer, RequestSecure};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
@@ -106,27 +106,30 @@ pub async fn public_list_products(
 
 pub async fn public_get_cart(
     State(ctx): State<AppContext>,
+    RequestSecure(secure_cookie): RequestSecure,
     jar: CookieJar,
 ) -> Result<(CookieJar, Json<CartSummary>), ApiError> {
     ensure_shop_module_active(&ctx).await?;
-    let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
+    let (jar, hash) = resolve_or_create_cart_token(jar, secure_cookie)?;
     let summary = ctx.db.get_hydrated_cart(&hash).await?;
     Ok((jar, Json(summary)))
 }
 
 pub async fn public_upsert_cart_item(
     State(ctx): State<AppContext>,
+    OptionalPeer(peer): OptionalPeer,
+    RequestSecure(secure_cookie): RequestSecure,
     headers: HeaderMap,
     jar: CookieJar,
     Json(req): Json<UpsertCartItemRequest>,
 ) -> Result<(CookieJar, Json<CartSummary>), ApiError> {
     ensure_shop_module_active(&ctx).await?;
-    if !verify_same_origin(&headers, None) {
+    if !verify_same_origin_strict(peer, &headers, None, &ctx.config) {
         return Err(ApiError::from(CoreError::Forbidden(
             "cross-origin cart mutation rejected".to_string(),
         )));
     }
-    let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
+    let (jar, hash) = resolve_or_create_cart_token(jar, secure_cookie)?;
     let summary = ctx
         .db
         .upsert_cart_item(&hash, &req.variant_id, req.quantity)
@@ -136,47 +139,54 @@ pub async fn public_upsert_cart_item(
 
 pub async fn public_remove_cart_item(
     State(ctx): State<AppContext>,
+    OptionalPeer(peer): OptionalPeer,
+    RequestSecure(secure_cookie): RequestSecure,
     headers: HeaderMap,
     jar: CookieJar,
     Path(variant_id): Path<String>,
 ) -> Result<(CookieJar, Json<CartSummary>), ApiError> {
     ensure_shop_module_active(&ctx).await?;
-    if !verify_same_origin(&headers, None) {
+    if !verify_same_origin_strict(peer, &headers, None, &ctx.config) {
         return Err(ApiError::from(CoreError::Forbidden(
             "cross-origin cart mutation rejected".to_string(),
         )));
     }
-    let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
+    let (jar, hash) = resolve_or_create_cart_token(jar, secure_cookie)?;
     let summary = ctx.db.upsert_cart_item(&hash, &variant_id, 0).await?;
     Ok((jar, Json(summary)))
 }
 
 pub async fn public_apply_coupon(
     State(ctx): State<AppContext>,
+    OptionalPeer(peer): OptionalPeer,
+    RequestSecure(secure_cookie): RequestSecure,
     headers: HeaderMap,
     jar: CookieJar,
     Json(req): Json<ApplyCouponRequest>,
 ) -> Result<(CookieJar, Json<CartSummary>), ApiError> {
     ensure_shop_module_active(&ctx).await?;
-    if !verify_same_origin(&headers, None) {
+    if !verify_same_origin_strict(peer, &headers, None, &ctx.config) {
         return Err(ApiError::from(CoreError::Forbidden(
             "cross-origin cart mutation rejected".to_string(),
         )));
     }
-    let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
+    let (jar, hash) = resolve_or_create_cart_token(jar, secure_cookie)?;
     let summary = ctx.db.set_cart_coupon(&hash, req.code.as_deref()).await?;
     Ok((jar, Json(summary)))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn public_checkout(
     State(ctx): State<AppContext>,
+    OptionalPeer(peer): OptionalPeer,
+    RequestSecure(secure_cookie): RequestSecure,
     headers: HeaderMap,
     ClientIp(ip): ClientIp,
     jar: CookieJar,
     Json(req): Json<CheckoutInput>,
 ) -> Result<(StatusCode, CookieJar, Json<OrderRecord>), ApiError> {
     ensure_shop_module_active(&ctx).await?;
-    if !verify_same_origin(&headers, None) {
+    if !verify_same_origin_strict(peer, &headers, None, &ctx.config) {
         return Err(ApiError::from(CoreError::Forbidden(
             "cross-origin checkout rejected".to_string(),
         )));
@@ -185,7 +195,7 @@ pub async fn public_checkout(
     ctx.public_rate_limiter.check(&rate_key)?;
     ctx.public_rate_limiter.record(&rate_key);
 
-    let (jar, hash) = resolve_or_create_cart_token(jar, ctx.config.secure_cookie)?;
+    let (jar, hash) = resolve_or_create_cart_token(jar, secure_cookie)?;
 
     // If checkout requests a plugin payment provider (`plugin:<slug>`), verify the plugin is active
     // and approved for `payment:charge` BEFORE reserving inventory.
@@ -214,7 +224,11 @@ pub async fn public_checkout(
         }
     }
 
-    let mut order = ctx.db.checkout_cart(&hash, req).await?;
+    let clear_cart_now = plugin_payment_slug.is_none();
+    let mut order = ctx
+        .db
+        .checkout_cart_with_options(&hash, req, clear_cart_now)
+        .await?;
 
     if let Some(ref pslug) = plugin_payment_slug {
         let charge_req = ferrous_cms_core::ferrous_cms_plugin_sdk::PaymentChargeRequest {
@@ -235,9 +249,12 @@ pub async fn public_checkout(
                         &outcome.reference,
                     )
                     .await?;
+                if let Err(clear_err) = ctx.db.clear_cart(&hash).await {
+                    tracing::warn!(order_id = %order.id, error = %clear_err, "failed to clear cart after approved plugin charge");
+                }
             }
             Ok(outcome) => {
-                // Payment declined by plugin -> cancel order and restore stock atomically!
+                // Payment declined -> cancel order, restore stock + coupon usage, keep customer's cart intact!
                 if let Err(cancel_err) = ctx
                     .db
                     .update_order_status(&order.id, "cancelled", "failed")
@@ -251,7 +268,7 @@ pub async fn public_checkout(
                 ))));
             }
             Err(err) => {
-                // Plugin trapped/timed out -> cancel order and restore stock atomically without crashing CMS!
+                // Plugin trapped/timed out -> cancel order, restore stock + coupon usage, keep customer's cart intact!
                 if let Err(cancel_err) = ctx
                     .db
                     .update_order_status(&order.id, "cancelled", "failed")

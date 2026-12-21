@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   apiRequest,
+  ExtensionPolicy,
   hasPermission,
   ModuleDescriptor,
   PublicUser,
@@ -17,6 +18,10 @@ interface Props {
 export function SettingsPage({ lang, user, onSettingsSaved }: Props) {
   const [settings, setSettings] = useState<SiteSettings | null>(null);
   const [modules, setModules] = useState<ModuleDescriptor[]>([]);
+  const [extPolicy, setExtPolicy] = useState<ExtensionPolicy>({
+    requireSignedExtensions: false,
+    circuitBreakerThreshold: 5,
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -28,12 +33,16 @@ export function SettingsPage({ lang, user, onSettingsSaved }: Props) {
     setLoading(true);
     setError('');
     try {
-      const res = await apiRequest<{ settings: SiteSettings; modules: ModuleDescriptor[] }>(
-        'GET',
-        '/api/v1/settings',
-      );
+      const [res, pol] = await Promise.all([
+        apiRequest<{ settings: SiteSettings; modules: ModuleDescriptor[] }>('GET', '/api/v1/settings'),
+        apiRequest<ExtensionPolicy>('GET', '/api/v1/extensions/policy').catch(() => ({
+          requireSignedExtensions: false,
+          circuitBreakerThreshold: 5,
+        })),
+      ]);
       setSettings(res.settings);
       setModules(res.modules);
+      setExtPolicy(pol);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -84,10 +93,22 @@ export function SettingsPage({ lang, user, onSettingsSaved }: Props) {
           activeTheme: settings.activeTheme,
         },
       );
+      const savedPolicy = await apiRequest<ExtensionPolicy>(
+        'PUT',
+        '/api/v1/extensions/policy',
+        extPolicy,
+      );
       setSettings(res.settings);
       setModules(res.modules);
+      setExtPolicy(savedPolicy);
       onSettingsSaved?.(res.settings);
-      setNotice(tr(lang, 'Đã lưu cài đặt website & cấu hình module.', 'Saved site settings and module configuration.'));
+      setNotice(
+        tr(
+          lang,
+          'Đã lưu cài đặt website, module & chính sách bảo mật mở rộng.',
+          'Saved site settings, modules & extension security policy.',
+        ),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -222,6 +243,52 @@ export function SettingsPage({ lang, user, onSettingsSaved }: Props) {
             );
           })}
         </div>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <h2 className="text-sm font-semibold">
+          {tr(lang, 'Bảo mật Theme & Plugin bên ngoài (Extension Spec v1)', 'External Extension Security Policy (Spec v1)')}
+        </h2>
+        <label className="flex items-start gap-2.5 text-sm cursor-pointer">
+          <input
+            disabled={!canWrite}
+            type="checkbox"
+            checked={extPolicy.requireSignedExtensions}
+            onChange={(e) =>
+              setExtPolicy({ ...extPolicy, requireSignedExtensions: e.target.checked })
+            }
+            className="mt-1"
+          />
+          <span>
+            <strong>{tr(lang, 'Bắt buộc chữ ký Ed25519 tin cậy', 'Require trusted Ed25519 signatures')}</strong>
+            <span className="block text-xs text-slate-500">
+              {tr(
+                lang,
+                'Khi bật, CMS sẽ chặn cứng mọi gói theme/plugin chưa ký hoặc khóa chưa nằm trong danh sách tin cậy.',
+                'When enabled, CMS strictly blocks installing unsigned packages or untrusted keys.',
+              )}
+            </span>
+          </span>
+        </label>
+        <label className="block max-w-xs">
+          <span className="text-xs font-medium">
+            {tr(lang, 'Ngưỡng tự tắt plugin lỗi (Circuit Breaker)', 'Fault Circuit Breaker Threshold (consecutive errors)')}
+          </span>
+          <input
+            disabled={!canWrite}
+            type="number"
+            min={1}
+            max={20}
+            value={extPolicy.circuitBreakerThreshold}
+            onChange={(e) =>
+              setExtPolicy({
+                ...extPolicy,
+                circuitBreakerThreshold: Math.max(1, Math.min(20, Number(e.target.value) || 3)),
+              })
+            }
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
+          />
+        </label>
       </section>
 
       {canWrite && (

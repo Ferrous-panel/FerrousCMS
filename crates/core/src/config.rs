@@ -138,6 +138,9 @@ pub struct Config {
     pub max_db_connections: u32,
     pub secret_key: SecretKey,
     pub session_ttl_hours: i64,
+    /// Strictly `false` in production (never set via TOML or env); only settable in Rust tests
+    /// to test external HTTPS/Registry download flows against a local mock server.
+    pub allow_loopback_extension_urls_for_test: bool,
 }
 
 impl fmt::Debug for Config {
@@ -158,6 +161,17 @@ impl fmt::Debug for Config {
 
 impl Config {
     pub fn load(config_file: Option<&Path>) -> Result<Self, CoreError> {
+        Self::load_with_overrides(config_file, None, None, None)
+    }
+
+    /// Loads TOML config + environment variables + explicit CLI overrides BEFORE creating
+    /// `data_dir` or loading/generating `secret.key`, preventing mismatched keys across CWD.
+    pub fn load_with_overrides(
+        config_file: Option<&Path>,
+        database_url_override: Option<&str>,
+        data_dir_override: Option<&Path>,
+        bind_override: Option<&str>,
+    ) -> Result<Self, CoreError> {
         let mut fc = if let Some(path) = config_file {
             if path.is_file() {
                 let raw = read_text_bounded(path, MAX_CONFIG_FILE_BYTES).map_err(|e| {
@@ -213,11 +227,24 @@ impl Config {
                 .collect();
         }
 
+        if let Some(db_url) = database_url_override {
+            if !db_url.trim().is_empty() {
+                fc.database_url = db_url.to_string();
+            }
+        }
+        if let Some(bind_str) = bind_override {
+            if !bind_str.trim().is_empty() {
+                fc.bind_addr = bind_str.to_string();
+            }
+        }
+
         let bind_addr: SocketAddr = fc
             .bind_addr
             .parse()
             .map_err(|e| CoreError::Config(format!("invalid bind_addr '{}': {e}", fc.bind_addr)))?;
-        let data_dir = PathBuf::from(&fc.data_dir);
+        let data_dir = data_dir_override
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from(&fc.data_dir));
         std::fs::create_dir_all(&data_dir)?;
 
         let mut trusted_proxies = Vec::with_capacity(fc.trusted_proxies.len());
@@ -240,6 +267,7 @@ impl Config {
             max_db_connections: fc.max_db_connections.clamp(1, 64),
             secret_key,
             session_ttl_hours: 24 * 7,
+            allow_loopback_extension_urls_for_test: false,
         })
     }
 
@@ -255,6 +283,7 @@ impl Config {
             max_db_connections: 4,
             secret_key: SecretKey::generate()?,
             session_ttl_hours: 24,
+            allow_loopback_extension_urls_for_test: false,
         })
     }
 }
@@ -273,12 +302,19 @@ fn load_or_create_secret_key(data_dir: &Path) -> Result<SecretKey, CoreError> {
 
     let key = SecretKey::generate()?;
     let encoded = hex::encode(key.as_bytes());
-    write_secret_file(&key_path, encoded.as_bytes())?;
-    Ok(key)
+    match write_secret_file(&key_path, encoded.as_bytes()) {
+        Ok(()) => Ok(key),
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            // Concurrent process initialized secret.key first; read the persisted key cleanly.
+            let raw = read_text_bounded(&key_path, MAX_SECRET_KEY_BYTES)?;
+            SecretKey::from_hex(&raw)
+        }
+        Err(err) => Err(CoreError::from(err)),
+    }
 }
 
 #[cfg(unix)]
-fn write_secret_file(path: &Path, content: &[u8]) -> Result<(), CoreError> {
+fn write_secret_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
 
@@ -293,7 +329,6 @@ fn write_secret_file(path: &Path, content: &[u8]) -> Result<(), CoreError> {
 }
 
 #[cfg(not(unix))]
-fn write_secret_file(path: &Path, content: &[u8]) -> Result<(), CoreError> {
-    std::fs::write(path, content)?;
-    Ok(())
+fn write_secret_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, content)
 }

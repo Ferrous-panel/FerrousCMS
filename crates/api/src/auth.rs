@@ -1,5 +1,4 @@
 use crate::error::ApiError;
-use crate::middleware::verify_same_origin;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{header, Method};
@@ -114,7 +113,16 @@ async fn resolve_session_parts(
         Method::POST | Method::PUT | Method::PATCH | Method::DELETE
     );
     if used_cookie && is_mutation {
-        if !verify_same_origin(&parts.headers, parts.uri.authority().map(|a| a.as_str())) {
+        let peer = parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .copied();
+        if !crate::middleware::verify_same_origin_strict(
+            peer,
+            &parts.headers,
+            parts.uri.authority().map(|a| a.as_str()),
+            &ctx.config,
+        ) {
             return Err(ApiError::from(CoreError::Forbidden(
                 "cross-origin state-changing request rejected".to_string(),
             )));

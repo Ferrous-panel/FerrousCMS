@@ -1439,6 +1439,18 @@ impl DbPool {
         token_hash: &str,
         input: CheckoutInput,
     ) -> Result<OrderRecord, CoreError> {
+        self.checkout_cart_with_options(token_hash, input, true)
+            .await
+    }
+
+    /// Variant of [`Self::checkout_cart`] allowing callers (such as plugin payment providers)
+    /// to defer clearing the customer's cart until the external payment charge succeeds.
+    pub async fn checkout_cart_with_options(
+        &self,
+        token_hash: &str,
+        input: CheckoutInput,
+        clear_cart_immediately: bool,
+    ) -> Result<OrderRecord, CoreError> {
         let name = input.customer_name.trim();
         let phone = input.customer_phone.trim();
         let addr = input.shipping_address.trim();
@@ -1677,10 +1689,12 @@ impl DbPool {
                     .await?;
                 }
 
-                sqlx::query("DELETE FROM carts WHERE token_hash = ?1")
-                    .bind(token_hash)
-                    .execute(&mut *tx)
-                    .await?;
+                if clear_cart_immediately {
+                    sqlx::query("DELETE FROM carts WHERE token_hash = ?1")
+                        .bind(token_hash)
+                        .execute(&mut *tx)
+                        .await?;
+                }
                 tx.commit().await?;
             }
             Self::Postgres(pool) => {
@@ -1770,10 +1784,12 @@ impl DbPool {
                     .await?;
                 }
 
-                sqlx::query("DELETE FROM carts WHERE token_hash = $1")
-                    .bind(token_hash)
-                    .execute(&mut *tx)
-                    .await?;
+                if clear_cart_immediately {
+                    sqlx::query("DELETE FROM carts WHERE token_hash = $1")
+                        .bind(token_hash)
+                        .execute(&mut *tx)
+                        .await?;
+                }
                 tx.commit().await?;
             }
         }
@@ -1784,6 +1800,24 @@ impl DbPool {
             .ok_or_else(|| CoreError::Internal("created order missing".into()))?;
         order.vietqr_svg = vietqr_svg;
         Ok(order)
+    }
+
+    pub async fn clear_cart(&self, token_hash: &str) -> Result<(), CoreError> {
+        match self {
+            Self::Sqlite(pool) => {
+                sqlx::query("DELETE FROM carts WHERE token_hash = ?1")
+                    .bind(token_hash)
+                    .execute(pool)
+                    .await?;
+            }
+            Self::Postgres(pool) => {
+                sqlx::query("DELETE FROM carts WHERE token_hash = $1")
+                    .bind(token_hash)
+                    .execute(pool)
+                    .await?;
+            }
+        }
+        Ok(())
     }
 
     pub async fn list_orders(&self, limit: i64) -> Result<Vec<OrderRecord>, CoreError> {
@@ -1939,6 +1973,14 @@ impl DbPool {
                         .execute(&mut *tx)
                         .await?;
                     }
+                    if let Some(ref code) = existing.coupon_code {
+                        sqlx::query(
+                            "UPDATE coupons SET used_count = CASE WHEN used_count > 0 THEN used_count - 1 ELSE 0 END WHERE code = ?1",
+                        )
+                        .bind(code)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
                 }
                 tx.commit().await?;
             }
@@ -1961,6 +2003,14 @@ impl DbPool {
                         .bind(it.quantity)
                         .bind(now)
                         .bind(&it.variant_id)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                    if let Some(ref code) = existing.coupon_code {
+                        sqlx::query(
+                            "UPDATE coupons SET used_count = CASE WHEN used_count > 0 THEN used_count - 1 ELSE 0 END WHERE code = $1",
+                        )
+                        .bind(code)
                         .execute(&mut *tx)
                         .await?;
                     }

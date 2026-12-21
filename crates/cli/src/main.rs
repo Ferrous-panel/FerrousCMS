@@ -141,6 +141,7 @@ fn read_secret_password(use_stdin: bool, env_var: Option<&str>) -> Result<String
     if use_stdin {
         let mut buf = String::new();
         std::io::stdin()
+            .take(4096)
             .read_to_string(&mut buf)
             .context("failed to read password from stdin")?;
         let trimmed = buf.trim_end_matches(['\r', '\n']).to_string();
@@ -151,19 +152,12 @@ fn read_secret_password(use_stdin: bool, env_var: Option<&str>) -> Result<String
 }
 
 fn load_effective_config(cli: &Cli, bind_override: Option<&str>) -> Result<Config> {
-    let mut cfg = Config::load(cli.config.as_deref())?;
-    if let Some(ref db_url) = cli.database_url {
-        cfg.database_url = db_url.clone();
-    }
-    if let Some(ref dir) = cli.data_dir {
-        std::fs::create_dir_all(dir)?;
-        cfg.data_dir = dir.clone();
-    }
-    if let Some(bind_str) = bind_override {
-        cfg.bind_addr = bind_str
-            .parse::<SocketAddr>()
-            .with_context(|| format!("invalid bind address '{bind_str}'"))?;
-    }
+    let cfg = Config::load_with_overrides(
+        cli.config.as_deref(),
+        cli.database_url.as_deref(),
+        cli.data_dir.as_deref(),
+        bind_override,
+    )?;
     Ok(cfg)
 }
 

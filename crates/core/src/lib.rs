@@ -4,6 +4,7 @@ pub mod cms_repo;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod extensions_repo;
 pub mod i18n;
 pub mod media;
 pub mod models;

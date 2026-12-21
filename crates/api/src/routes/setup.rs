@@ -1,6 +1,6 @@
 use crate::auth::build_session_cookie;
 use crate::error::ApiError;
-use crate::middleware::{verify_same_origin, ClientIp};
+use crate::middleware::{verify_same_origin_strict, ClientIp, OptionalPeer, RequestSecure};
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::Json;
@@ -83,15 +83,23 @@ pub async fn get_setup_status(
     }))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn post_setup_install(
     State(ctx): State<AppContext>,
+    OptionalPeer(peer): OptionalPeer,
     ClientIp(ip): ClientIp,
+    RequestSecure(secure_cookie): RequestSecure,
     headers: HeaderMap,
     uri: Uri,
     jar: CookieJar,
     Json(req): Json<SetupInstallRequest>,
 ) -> Result<(StatusCode, CookieJar, Json<SetupInstallResponse>), ApiError> {
-    if !verify_same_origin(&headers, uri.authority().map(|a| a.as_str())) {
+    if !verify_same_origin_strict(
+        peer,
+        &headers,
+        uri.authority().map(|a| a.as_str()),
+        &ctx.config,
+    ) {
         return Err(ApiError::from(CoreError::Forbidden(
             "cross-origin setup request rejected".to_string(),
         )));
@@ -154,7 +162,7 @@ pub async fn post_setup_install(
         )
         .await?;
 
-    let cookie = build_session_cookie(raw_token, ctx.config.secure_cookie, ttl_secs);
+    let cookie = build_session_cookie(raw_token, secure_cookie, ttl_secs);
     Ok((
         StatusCode::CREATED,
         jar.add(cookie),

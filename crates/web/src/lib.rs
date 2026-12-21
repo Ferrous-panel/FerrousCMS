@@ -391,6 +391,14 @@ async fn serve_theme_asset_handler(
     if let Ok(ct) = HeaderValue::from_str(&mime) {
         resp.headers_mut().insert(header::CONTENT_TYPE, ct);
     }
+    if mime.eq_ignore_ascii_case("image/svg+xml") {
+        resp.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(
+                "default-src 'none'; sandbox; style-src 'unsafe-inline'; img-src 'none'",
+            ),
+        );
+    }
     resp.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=3600"),

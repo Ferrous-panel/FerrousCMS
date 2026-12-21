@@ -10,22 +10,22 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 ## Architecture Highlights
 
 - **Single Production Binary (Zero Node.js in Production)**: Node.js is strictly used at development/build time for `admin-ui/`. Production compiles the React/Tailwind bundle directly into the `ferrous-cms` binary via `rust-embed`.
-- **Dual Database (`SQLx`)**: First-class migrations (`0001_core.sql` → `0004_modules.sql`) and parameterized repositories for both **PostgreSQL 15+** and **SQLite 3 (WAL + FK + FTS5)**.
+- **Dual Database (`SQLx`)**: First-class migrations (`0001_core.sql` → `0006_extension_ecosystem.sql`) and parameterized repositories for both **PostgreSQL 15+** and **SQLite 3 (WAL + FK + FTS5)**.
 - **Core CMS Engine**:
   - **Dynamic Content Types & Taxonomies**: Create custom content types from the Admin UI with typed custom fields (`text`, `textarea`, `number`, `boolean`, `select`, `date`, `media`, `relation`) enforced server-side, plus multilingual taxonomies & terms.
   - **Drag-and-Drop Block Editor**: 14 structured block kinds (`heading`, `paragraph`, `image` with responsive `<picture>` AVIF/WebP/fallback, `quote`, `code`, `list`, `callout`, `hero`, `cta`, `services`, `pricing`, `faq`, `contact_form`, `html` sanitized via `ammonia`), drafts, scheduled publishing background worker, immutable revision history with 1-click restore, and temporary tokenized previews (`/preview/{token}` with `X-Robots-Tag: noindex, nofollow`).
   - **Toggleable Site Modules**:
     - **News** (`/news`, `/authors/{username}`, `/rss.xml`, `/sitemap.xml`) with categories, tags, featured stories, and search.
-    - **Shop** (`/shop`, `/shop/{slug}`, `/api/v1/public/shop/*`, Admin Shop) with strict server-side `i64` integer pricing, atomic inventory decrement + cancel-restock, coupons, **COD** & offline **EMVCo / NAPAS 247 VietQR** SVG QR generator.
+    - **Shop** (`/shop`, `/shop/{slug}`, `/api/v1/public/shop/*`, Admin Shop) with strict server-side `i64` integer pricing, atomic inventory decrement + cancel-restock (including single-use coupon rollback & intact cart on plugin payment failure), coupons, **COD** & offline **EMVCo / NAPAS 247 VietQR** SVG QR generator.
     - **Company** — composable landing blocks (`hero`, `services`, `pricing`, `faq`, `contact_form`) + honeypot/rate-limited Contact Leads inbox.
     - **Portfolio** (`/portfolio`, `/portfolio/{slug}`) — projects, metrics, responsive gallery, and block-powered case studies.
   - **Safe Media Library**: Magic-byte format verification (PNG/JPEG/WebP/GIF — blocks SVG XSS), decompression-bomb guard (max 8192px / 32MP), off-worker `spawn_blocking` + `Semaphore(4)` pipeline generating resized (`320w`, `800w`, `1600w`) **WebP & AVIF** variants, and symlink/traversal-proof serving under `/media/*`.
   - **Navigation Menus**: Multilingual `header` / `footer` / `mobile` / `sidebar` menus rendered live on public SSR pages.
-  - **REST API + OpenAPI 3.1 + SSRF-Guarded Webhooks**: Live `/api/v1/openapi.json` and offline strict-CSP `/api/v1/docs`, plus HMAC-SHA256 signed webhooks with DNS-pinned SSRF protection (blocks loopback, RFC1918, CGNAT, link-local/metadata IPs) and delivery logs.
-  - **Crash-Consistent Backup & Restore (`.tar.zst`)**: SQLite `VACUUM INTO` / PostgreSQL JSON snapshot + `media/` + SHA-256 `manifest.json`, with anti-zip-slip / anti-symlink / checksum-verified restore via both Admin UI and CLI.
+  - **REST API + OpenAPI 3.1 + SSRF-Guarded Webhooks**: Live `/api/v1/openapi.json` and offline strict-CSP `/api/v1/docs`, plus HMAC-SHA256 signed webhooks with DNS-pinned SSRF protection (blocks loopback, RFC1918, CGNAT, link-local/metadata, NAT64/6to4/Teredo IPv6) and bounded concurrency/streaming delivery logs.
+  - **Crash-Consistent Backup & Restore (`.tar.zst`)**: SQLite `VACUUM INTO` / PostgreSQL JSON snapshot + `media/` + SHA-256 `manifest.json`, with streaming SHA-256 verification, SQLite WAL truncation/cleanup, anti-zip-slip / anti-symlink restore via both Admin UI and CLI.
 - **Defense-in-Depth Security**:
   - Workspace-wide `#![forbid(unsafe_code)]`, strict Clippy denies (`unwrap_used`, `expect_used`, `panic`, `await_holding_lock`, `indexing_slicing`), release `overflow-checks = true`.
-  - **Argon2id** password hashing on Tokio's blocking pool, **HttpOnly + SameSite=Strict** session cookies, server-bound **CSRF tokens**, strict same-origin `Origin` verification, bounded sliding-window rate limiting + account lockouts, strict **CSP** (zero inline scripts), and **RFC 6238 TOTP 2FA** (ChaCha20-Poly1305 AEAD encrypted secrets, server SVG QR codes, 8 hashed recovery codes, session rotation).
+  - **Argon2id** password hashing on Tokio's blocking pool (with timing equalization), **HttpOnly + SameSite=Strict** session cookies (proxy-aware `Secure` + HSTS via `trusted_proxies`), right-to-left `X-Forwarded-For` IP extraction, server-bound **CSRF tokens**, strict cross-scheme `Origin` verification, bounded sliding-window rate limiting + account lockouts, strict **CSP** (zero inline scripts + sandboxed SVG asset delivery), RBAC anti-escalation guard for `super_admin`, and **RFC 6238 TOTP 2FA** (ChaCha20-Poly1305 AEAD encrypted secrets, server SVG QR codes, 8 hashed recovery codes, session rotation).
   - **MiniJinja Template Sandbox**: HTML auto-escaping by default, `ammonia` rich-HTML sanitization, bounded recursion and instruction fuel limits.
 
 ---
@@ -43,7 +43,7 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 ### Extension Ecosystem & No-Code Builder (Spec v1)
 
 - [x] **Phase E1 — Extension Spec v1 (`crates/extension-spec`), Ed25519 Signing & Canonical Checksums, Zip-Bomb Ratio Guard, 5 Draft 2020-12 JSON Schemas (`/api/v1/schemas/*`) & Backward-Compatible Theme/Plugin Manifests**
-- [ ] **Phase E2 — External Installer (ZIP/HTTPS/GitHub/Registry), Staging Inspect & Trust Keys, Rollback, Safe Uninstall & Fault Circuit Breaker**
+- [x] **Phase E2 + 4-Pillar Security Audit — External Installer (ZIP/HTTPS/GitHub/Registry), Staging Inspect & Trust Keys, Anti-TOCTOU Rollback, Safe Uninstall, 5-Fault Circuit Breaker & Full Security/Dual-DB/Panel Hardening**
 - [ ] **Phase E3 — Full Plugin Extension Points (Hooks, Filters, REST APIs, Rich Blocks, Custom Fields, Safe Admin UI Schema + Sandboxed Iframe, Dashboard Widgets, Cron, Payment & Shipping Providers)**
 - [ ] **Phase E4 — No-Code Visual Page Builder (Header/Footer/Pages/Templates/Widgets), Global Design Tokens, Responsive Controls, Multi-Level Menus, Reusable Patterns, Undo/Redo, Export/Import & Custom CSS**
 - [ ] **Phase E5 — Developer CLI Tooling (`keygen`, `theme|plugin new|dev|validate|pack|sign` with hot reload) & Full Spec/Hooks/Versioning Docs**
@@ -117,8 +117,8 @@ ferrous-cms version [--json]
 ├── Cargo.toml
 ├── schemas/                           # Draft 2020-12 JSON Schemas (theme/plugin/settings/registry/layout)
 ├── migrations/
-│   ├── sqlite/                        # SQLite 3 WAL + FTS5 migrations (0001 → 0005+)
-│   └── postgres/                      # PostgreSQL 15+ GIN migrations (0001 → 0005+)
+│   ├── sqlite/                        # SQLite 3 WAL + FTS5 migrations (0001 → 0006)
+│   └── postgres/                      # PostgreSQL 15+ GIN migrations (0001 → 0006)
 ├── crates/
 │   ├── core/                          # Dual DB (SQLx), Auth/2FA/RBAC, CMS repo, WebP/AVIF media, Webhooks, Backup/Restore
 │   ├── api/                           # Axum REST API (/api/v1/*), OpenAPI 3.1, JSON Schemas, CSRF/Origin/RateLimit/CSP

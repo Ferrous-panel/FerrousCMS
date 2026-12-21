@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sqlx::Row;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn parse_dt(raw: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(raw)
@@ -24,10 +24,41 @@ fn parse_dt(raw: &str) -> DateTime<Utc> {
         .unwrap_or_else(|_| Utc::now())
 }
 
+fn parse_opt_dt(raw: Option<String>) -> Option<DateTime<Utc>> {
+    raw.and_then(|s| {
+        DateTime::parse_from_rfc3339(&s)
+            .ok()
+            .map(|d| d.with_timezone(&Utc))
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInstallMeta {
+    pub source_type: String,
+    pub source_ref: String,
+    pub signature_status: String,
+    pub signer_key_id: String,
+    pub checksum_sha256: String,
+}
+
+impl Default for PluginInstallMeta {
+    fn default() -> Self {
+        Self {
+            source_type: "upload".to_string(),
+            source_ref: String::new(),
+            signature_status: "unsigned".to_string(),
+            signer_key_id: String::new(),
+            checksum_sha256: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginRecord {
     pub id: String,
+    pub extension_id: String,
     pub slug: String,
     pub name: String,
     pub version: String,
@@ -43,6 +74,17 @@ pub struct PluginRecord {
     pub dev_only: bool,
     pub settings: Value,
     pub last_error: String,
+    pub source_type: String,
+    pub source_ref: String,
+    pub signature_status: String,
+    pub signer_key_id: String,
+    pub checksum_sha256: String,
+    pub consecutive_failures: i64,
+    pub total_failures: i64,
+    pub last_error_at: Option<DateTime<Utc>>,
+    pub auto_disabled_at: Option<DateTime<Utc>>,
+    pub previous_version: String,
+    pub data_preserved: bool,
     pub installed_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -59,6 +101,13 @@ fn default_settings_from_manifest(manifest: &PluginManifest) -> Value {
     Value::Object(map)
 }
 
+const SELECT_PLUGIN_COLS: &str = "id, extension_id, slug, name, version, description, author,
+    api_version, wasm_path, wasm_sha256, manifest_json, requested_permissions_json,
+    approved_permissions_json, status, dev_only, settings_json, last_error,
+    source_type, source_ref, signature_status, signer_key_id, checksum_sha256,
+    consecutive_failures, total_failures, last_error_at, auto_disabled_at,
+    previous_version, data_preserved, installed_at, updated_at";
+
 fn decode_sqlite_plugin(r: &sqlx::sqlite::SqliteRow) -> Result<PluginRecord, CoreError> {
     let manifest_raw: String = r.try_get("manifest_json").unwrap_or_default();
     let manifest: PluginManifest = serde_json::from_str(&manifest_raw)
@@ -71,10 +120,22 @@ fn decode_sqlite_plugin(r: &sqlx::sqlite::SqliteRow) -> Result<PluginRecord, Cor
         serde_json::from_str(&app_raw).unwrap_or_default();
     let settings_raw: String = r.try_get("settings_json").unwrap_or_default();
     let settings: Value = serde_json::from_str(&settings_raw).unwrap_or_else(|_| json!({}));
+    let slug: String = r.try_get("slug").unwrap_or_default();
+    let ext_id_raw: String = r.try_get("extension_id").unwrap_or_default();
+    let extension_id = if ext_id_raw.is_empty() {
+        if manifest.id.is_empty() {
+            format!("ferrous.{slug}")
+        } else {
+            manifest.id.clone()
+        }
+    } else {
+        ext_id_raw
+    };
 
     Ok(PluginRecord {
         id: r.try_get("id").unwrap_or_default(),
-        slug: r.try_get("slug").unwrap_or_default(),
+        extension_id,
+        slug,
         name: r.try_get("name").unwrap_or_default(),
         version: r.try_get("version").unwrap_or_default(),
         description: r.try_get("description").unwrap_or_default(),
@@ -91,6 +152,21 @@ fn decode_sqlite_plugin(r: &sqlx::sqlite::SqliteRow) -> Result<PluginRecord, Cor
         dev_only: r.try_get::<i64, _>("dev_only").unwrap_or(0) != 0,
         settings,
         last_error: r.try_get("last_error").unwrap_or_default(),
+        source_type: r
+            .try_get("source_type")
+            .unwrap_or_else(|_| "upload".to_string()),
+        source_ref: r.try_get("source_ref").unwrap_or_default(),
+        signature_status: r
+            .try_get("signature_status")
+            .unwrap_or_else(|_| "unsigned".to_string()),
+        signer_key_id: r.try_get("signer_key_id").unwrap_or_default(),
+        checksum_sha256: r.try_get("checksum_sha256").unwrap_or_default(),
+        consecutive_failures: r.try_get("consecutive_failures").unwrap_or(0),
+        total_failures: r.try_get("total_failures").unwrap_or(0),
+        last_error_at: parse_opt_dt(r.try_get("last_error_at").ok().flatten()),
+        auto_disabled_at: parse_opt_dt(r.try_get("auto_disabled_at").ok().flatten()),
+        previous_version: r.try_get("previous_version").unwrap_or_default(),
+        data_preserved: r.try_get::<i64, _>("data_preserved").unwrap_or(0) != 0,
         installed_at: parse_dt(&r.try_get::<String, _>("installed_at").unwrap_or_default()),
         updated_at: parse_dt(&r.try_get::<String, _>("updated_at").unwrap_or_default()),
     })
@@ -111,10 +187,22 @@ fn decode_pg_plugin(r: &sqlx::postgres::PgRow) -> Result<PluginRecord, CoreError
     let approved_permissions: PluginPermissions =
         serde_json::from_value(app_val).unwrap_or_default();
     let settings: Value = r.try_get("settings_json").unwrap_or_else(|_| json!({}));
+    let slug: String = r.try_get("slug").unwrap_or_default();
+    let ext_id_raw: String = r.try_get("extension_id").unwrap_or_default();
+    let extension_id = if ext_id_raw.is_empty() {
+        if manifest.id.is_empty() {
+            format!("ferrous.{slug}")
+        } else {
+            manifest.id.clone()
+        }
+    } else {
+        ext_id_raw
+    };
 
     Ok(PluginRecord {
         id: r.try_get("id").unwrap_or_default(),
-        slug: r.try_get("slug").unwrap_or_default(),
+        extension_id,
+        slug,
         name: r.try_get("name").unwrap_or_default(),
         version: r.try_get("version").unwrap_or_default(),
         description: r.try_get("description").unwrap_or_default(),
@@ -131,6 +219,21 @@ fn decode_pg_plugin(r: &sqlx::postgres::PgRow) -> Result<PluginRecord, CoreError
         dev_only: r.try_get::<bool, _>("dev_only").unwrap_or(false),
         settings,
         last_error: r.try_get("last_error").unwrap_or_default(),
+        source_type: r
+            .try_get("source_type")
+            .unwrap_or_else(|_| "upload".to_string()),
+        source_ref: r.try_get("source_ref").unwrap_or_default(),
+        signature_status: r
+            .try_get("signature_status")
+            .unwrap_or_else(|_| "unsigned".to_string()),
+        signer_key_id: r.try_get("signer_key_id").unwrap_or_default(),
+        checksum_sha256: r.try_get("checksum_sha256").unwrap_or_default(),
+        consecutive_failures: i64::from(r.try_get::<i32, _>("consecutive_failures").unwrap_or(0)),
+        total_failures: i64::from(r.try_get::<i32, _>("total_failures").unwrap_or(0)),
+        last_error_at: r.try_get("last_error_at").ok().flatten(),
+        auto_disabled_at: r.try_get("auto_disabled_at").ok().flatten(),
+        previous_version: r.try_get("previous_version").unwrap_or_default(),
+        data_preserved: r.try_get::<bool, _>("data_preserved").unwrap_or(false),
         installed_at: r.try_get("installed_at").unwrap_or_else(|_| Utc::now()),
         updated_at: r.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
     })
@@ -138,17 +241,10 @@ fn decode_pg_plugin(r: &sqlx::postgres::PgRow) -> Result<PluginRecord, CoreError
 
 impl DbPool {
     pub async fn list_plugins(&self) -> Result<Vec<PluginRecord>, CoreError> {
+        let sql = format!("SELECT {SELECT_PLUGIN_COLS} FROM plugins ORDER BY installed_at DESC");
         match self {
             Self::Sqlite(pool) => {
-                let rows = sqlx::query(
-                    "SELECT id, slug, name, version, description, author, api_version, wasm_path,
-                            wasm_sha256, manifest_json, requested_permissions_json,
-                            approved_permissions_json, status, dev_only, settings_json,
-                            last_error, installed_at, updated_at
-                     FROM plugins ORDER BY installed_at DESC",
-                )
-                .fetch_all(pool)
-                .await?;
+                let rows = sqlx::query(&sql).fetch_all(pool).await?;
                 let mut out = Vec::with_capacity(rows.len());
                 for r in &rows {
                     out.push(decode_sqlite_plugin(r)?);
@@ -156,15 +252,7 @@ impl DbPool {
                 Ok(out)
             }
             Self::Postgres(pool) => {
-                let rows = sqlx::query(
-                    "SELECT id, slug, name, version, description, author, api_version, wasm_path,
-                            wasm_sha256, manifest_json, requested_permissions_json,
-                            approved_permissions_json, status, dev_only, settings_json,
-                            last_error, installed_at, updated_at
-                     FROM plugins ORDER BY installed_at DESC",
-                )
-                .fetch_all(pool)
-                .await?;
+                let rows = sqlx::query(&sql).fetch_all(pool).await?;
                 let mut out = Vec::with_capacity(rows.len());
                 for r in &rows {
                     out.push(decode_pg_plugin(r)?);
@@ -178,29 +266,15 @@ impl DbPool {
         let clean = slug.trim().to_ascii_lowercase();
         match self {
             Self::Sqlite(pool) => {
-                let row = sqlx::query(
-                    "SELECT id, slug, name, version, description, author, api_version, wasm_path,
-                            wasm_sha256, manifest_json, requested_permissions_json,
-                            approved_permissions_json, status, dev_only, settings_json,
-                            last_error, installed_at, updated_at
-                     FROM plugins WHERE slug = ?1 LIMIT 1",
-                )
-                .bind(&clean)
-                .fetch_optional(pool)
-                .await?;
+                let sql =
+                    format!("SELECT {SELECT_PLUGIN_COLS} FROM plugins WHERE slug = ?1 LIMIT 1");
+                let row = sqlx::query(&sql).bind(&clean).fetch_optional(pool).await?;
                 row.as_ref().map(decode_sqlite_plugin).transpose()
             }
             Self::Postgres(pool) => {
-                let row = sqlx::query(
-                    "SELECT id, slug, name, version, description, author, api_version, wasm_path,
-                            wasm_sha256, manifest_json, requested_permissions_json,
-                            approved_permissions_json, status, dev_only, settings_json,
-                            last_error, installed_at, updated_at
-                     FROM plugins WHERE slug = $1 LIMIT 1",
-                )
-                .bind(&clean)
-                .fetch_optional(pool)
-                .await?;
+                let sql =
+                    format!("SELECT {SELECT_PLUGIN_COLS} FROM plugins WHERE slug = $1 LIMIT 1");
+                let row = sqlx::query(&sql).bind(&clean).fetch_optional(pool).await?;
                 row.as_ref().map(decode_pg_plugin).transpose()
             }
         }
@@ -212,6 +286,24 @@ impl DbPool {
         wasm_rel_path: &str,
         wasm_sha256: &str,
     ) -> Result<PluginRecord, CoreError> {
+        self.upsert_installed_plugin_with_meta(
+            manifest,
+            wasm_rel_path,
+            wasm_sha256,
+            &PluginInstallMeta::default(),
+            None,
+        )
+        .await
+    }
+
+    pub async fn upsert_installed_plugin_with_meta(
+        &self,
+        manifest: &PluginManifest,
+        wasm_rel_path: &str,
+        wasm_sha256: &str,
+        meta: &PluginInstallMeta,
+        previous_version_override: Option<&str>,
+    ) -> Result<PluginRecord, CoreError> {
         let now = Utc::now();
         let now_str = now.to_rfc3339();
         let existing = self.get_plugin_by_slug(&manifest.slug).await?;
@@ -219,6 +311,17 @@ impl DbPool {
             .as_ref()
             .map(|p| p.id.clone())
             .unwrap_or_else(new_id);
+        let prev_ver = previous_version_override
+            .map(ToString::to_string)
+            .or_else(|| {
+                existing
+                    .as_ref()
+                    .filter(|p| {
+                        p.status != "uninstalled_preserved" && p.version != manifest.version
+                    })
+                    .map(|p| p.version.clone())
+            })
+            .unwrap_or_default();
         let settings_val = existing
             .as_ref()
             .map(|p| p.settings.clone())
@@ -229,9 +332,18 @@ impl DbPool {
             .map_err(|e| CoreError::Internal(e.to_string()))?;
         let empty_approved = serde_json::to_value(PluginPermissions::default())
             .map_err(|e| CoreError::Internal(e.to_string()))?;
+        let ext_id = if manifest.id.is_empty() {
+            format!("ferrous.{}", manifest.slug)
+        } else {
+            manifest.id.clone()
+        };
+        let eff_checksum = if meta.checksum_sha256.is_empty() {
+            wasm_sha256
+        } else {
+            meta.checksum_sha256.as_str()
+        };
 
-        // Always reset newly installed/upgraded plugin to `pending_approval` so an administrator
-        // MUST review permissions and checksum before any code runs!
+        // Always reset newly installed/upgraded plugin to `pending_approval` until approved!
         match self {
             Self::Sqlite(pool) => {
                 let manifest_str = serde_json::to_string(&manifest_val)
@@ -244,12 +356,16 @@ impl DbPool {
                     .map_err(|e| CoreError::Internal(e.to_string()))?;
                 sqlx::query(
                     "INSERT INTO plugins
-                        (id, slug, name, version, description, author, api_version, wasm_path,
-                         wasm_sha256, manifest_json, requested_permissions_json,
-                         approved_permissions_json, status, dev_only, settings_json,
-                         last_error, installed_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending_approval', ?13, ?14, '', ?15, ?16)
+                        (id, extension_id, slug, name, version, description, author, api_version,
+                         wasm_path, wasm_sha256, manifest_json, requested_permissions_json,
+                         approved_permissions_json, status, dev_only, settings_json, last_error,
+                         source_type, source_ref, signature_status, signer_key_id, checksum_sha256,
+                         consecutive_failures, total_failures, last_error_at, auto_disabled_at,
+                         previous_version, data_preserved, installed_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'pending_approval',
+                             ?14, ?15, '', ?16, ?17, ?18, ?19, ?20, 0, 0, NULL, NULL, ?21, 0, ?22, ?23)
                      ON CONFLICT(slug) DO UPDATE SET
+                        extension_id = excluded.extension_id,
                         name = excluded.name,
                         version = excluded.version,
                         description = excluded.description,
@@ -264,9 +380,19 @@ impl DbPool {
                         dev_only = excluded.dev_only,
                         settings_json = excluded.settings_json,
                         last_error = '',
+                        source_type = excluded.source_type,
+                        source_ref = excluded.source_ref,
+                        signature_status = excluded.signature_status,
+                        signer_key_id = excluded.signer_key_id,
+                        checksum_sha256 = excluded.checksum_sha256,
+                        consecutive_failures = 0,
+                        auto_disabled_at = NULL,
+                        previous_version = excluded.previous_version,
+                        data_preserved = 0,
                         updated_at = excluded.updated_at",
                 )
                 .bind(&id)
+                .bind(&ext_id)
                 .bind(&manifest.slug)
                 .bind(&manifest.name)
                 .bind(&manifest.version)
@@ -280,6 +406,12 @@ impl DbPool {
                 .bind(&app_str)
                 .bind(if manifest.dev_only { 1_i64 } else { 0_i64 })
                 .bind(&set_str)
+                .bind(&meta.source_type)
+                .bind(&meta.source_ref)
+                .bind(&meta.signature_status)
+                .bind(&meta.signer_key_id)
+                .bind(eff_checksum)
+                .bind(&prev_ver)
                 .bind(&now_str)
                 .bind(&now_str)
                 .execute(pool)
@@ -288,12 +420,16 @@ impl DbPool {
             Self::Postgres(pool) => {
                 sqlx::query(
                     "INSERT INTO plugins
-                        (id, slug, name, version, description, author, api_version, wasm_path,
-                         wasm_sha256, manifest_json, requested_permissions_json,
-                         approved_permissions_json, status, dev_only, settings_json,
-                         last_error, installed_at, updated_at)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'pending_approval', $13, $14, '', $15, $16)
+                        (id, extension_id, slug, name, version, description, author, api_version,
+                         wasm_path, wasm_sha256, manifest_json, requested_permissions_json,
+                         approved_permissions_json, status, dev_only, settings_json, last_error,
+                         source_type, source_ref, signature_status, signer_key_id, checksum_sha256,
+                         consecutive_failures, total_failures, last_error_at, auto_disabled_at,
+                         previous_version, data_preserved, installed_at, updated_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'pending_approval',
+                             $14, $15, '', $16, $17, $18, $19, $20, 0, 0, NULL, NULL, $21, FALSE, $22, $23)
                      ON CONFLICT(slug) DO UPDATE SET
+                        extension_id = EXCLUDED.extension_id,
                         name = EXCLUDED.name,
                         version = EXCLUDED.version,
                         description = EXCLUDED.description,
@@ -308,9 +444,19 @@ impl DbPool {
                         dev_only = EXCLUDED.dev_only,
                         settings_json = EXCLUDED.settings_json,
                         last_error = '',
+                        source_type = EXCLUDED.source_type,
+                        source_ref = EXCLUDED.source_ref,
+                        signature_status = EXCLUDED.signature_status,
+                        signer_key_id = EXCLUDED.signer_key_id,
+                        checksum_sha256 = EXCLUDED.checksum_sha256,
+                        consecutive_failures = 0,
+                        auto_disabled_at = NULL,
+                        previous_version = EXCLUDED.previous_version,
+                        data_preserved = FALSE,
                         updated_at = EXCLUDED.updated_at",
                 )
                 .bind(&id)
+                .bind(&ext_id)
                 .bind(&manifest.slug)
                 .bind(&manifest.name)
                 .bind(&manifest.version)
@@ -324,6 +470,12 @@ impl DbPool {
                 .bind(&empty_approved)
                 .bind(manifest.dev_only)
                 .bind(&settings_val)
+                .bind(&meta.source_type)
+                .bind(&meta.source_ref)
+                .bind(&meta.signature_status)
+                .bind(&meta.signer_key_id)
+                .bind(eff_checksum)
+                .bind(&prev_ver)
                 .bind(now)
                 .bind(now)
                 .execute(pool)
@@ -353,7 +505,8 @@ impl DbPool {
                     .map_err(|e| CoreError::Internal(e.to_string()))?;
                 sqlx::query(
                     "UPDATE plugins
-                     SET approved_permissions_json = ?1, status = ?2, last_error = '', updated_at = ?3
+                     SET approved_permissions_json = ?1, status = ?2, last_error = '',
+                         consecutive_failures = 0, auto_disabled_at = NULL, updated_at = ?3
                      WHERE slug = ?4",
                 )
                 .bind(&app_str)
@@ -366,7 +519,8 @@ impl DbPool {
             Self::Postgres(pool) => {
                 sqlx::query(
                     "UPDATE plugins
-                     SET approved_permissions_json = $1, status = $2, last_error = '', updated_at = $3
+                     SET approved_permissions_json = $1, status = $2, last_error = '',
+                         consecutive_failures = 0, auto_disabled_at = NULL, updated_at = $3
                      WHERE slug = $4",
                 )
                 .bind(&app_val)
@@ -418,33 +572,150 @@ impl DbPool {
         Ok(())
     }
 
-    pub async fn record_plugin_last_error(
-        &self,
-        slug: &str,
-        last_error: &str,
-    ) -> Result<(), CoreError> {
+    pub async fn mark_plugin_uninstalled_preserved(&self, slug: &str) -> Result<bool, CoreError> {
         let now = Utc::now();
         let now_str = now.to_rfc3339();
-        let truncated: String = last_error.chars().take(500).collect();
+        let affected = match self {
+            Self::Sqlite(pool) => sqlx::query(
+                "UPDATE plugins SET status = 'uninstalled_preserved', data_preserved = 1, updated_at = ?1 WHERE slug = ?2",
+            )
+            .bind(&now_str)
+            .bind(slug)
+            .execute(pool)
+            .await?
+            .rows_affected(),
+            Self::Postgres(pool) => sqlx::query(
+                "UPDATE plugins SET status = 'uninstalled_preserved', data_preserved = TRUE, updated_at = $1 WHERE slug = $2",
+            )
+            .bind(now)
+            .bind(slug)
+            .execute(pool)
+            .await?
+            .rows_affected(),
+        };
+        Ok(affected > 0)
+    }
+
+    pub async fn reset_plugin_failures(&self, slug: &str) -> Result<(), CoreError> {
+        let now = Utc::now();
+        let now_str = now.to_rfc3339();
         match self {
             Self::Sqlite(pool) => {
-                sqlx::query("UPDATE plugins SET last_error = ?1, updated_at = ?2 WHERE slug = ?3")
-                    .bind(&truncated)
-                    .bind(&now_str)
-                    .bind(slug)
-                    .execute(pool)
-                    .await?;
+                sqlx::query(
+                    "UPDATE plugins SET consecutive_failures = 0, updated_at = ?1 WHERE slug = ?2 AND consecutive_failures > 0",
+                )
+                .bind(&now_str)
+                .bind(slug)
+                .execute(pool)
+                .await?;
             }
             Self::Postgres(pool) => {
-                sqlx::query("UPDATE plugins SET last_error = $1, updated_at = $2 WHERE slug = $3")
-                    .bind(&truncated)
-                    .bind(now)
-                    .bind(slug)
-                    .execute(pool)
-                    .await?;
+                sqlx::query(
+                    "UPDATE plugins SET consecutive_failures = 0, updated_at = $1 WHERE slug = $2 AND consecutive_failures > 0",
+                )
+                .bind(now)
+                .bind(slug)
+                .execute(pool)
+                .await?;
             }
         }
         Ok(())
+    }
+
+    /// Records a plugin fault, increments consecutive/total failure counters, and trips the
+    /// circuit breaker (`status = 'auto_disabled'`) once `consecutive_failures >= threshold`.
+    /// Returns `Ok(true)` if the circuit breaker tripped on this fault.
+    pub async fn record_plugin_failure_with_breaker(
+        &self,
+        slug: &str,
+        last_error: &str,
+        threshold: i64,
+    ) -> Result<(i64, bool), CoreError> {
+        let now = Utc::now();
+        let now_str = now.to_rfc3339();
+        let truncated: String = last_error.chars().take(500).collect();
+        let effective_threshold = threshold.clamp(1, 20);
+        let cur = self.get_plugin_by_slug(slug).await?;
+        let next_consecutive = cur
+            .as_ref()
+            .map(|p| p.consecutive_failures.saturating_add(1))
+            .unwrap_or(1);
+        let next_total = cur
+            .as_ref()
+            .map(|p| p.total_failures.saturating_add(1))
+            .unwrap_or(1);
+        let trip = next_consecutive >= effective_threshold;
+
+        match self {
+            Self::Sqlite(pool) => {
+                if trip {
+                    sqlx::query(
+                        "UPDATE plugins
+                         SET status = 'auto_disabled', last_error = ?1, last_error_at = ?2,
+                             auto_disabled_at = ?2, consecutive_failures = ?3, total_failures = ?4,
+                             updated_at = ?2
+                         WHERE slug = ?5",
+                    )
+                    .bind(&truncated)
+                    .bind(&now_str)
+                    .bind(next_consecutive)
+                    .bind(next_total)
+                    .bind(slug)
+                    .execute(pool)
+                    .await?;
+                } else {
+                    sqlx::query(
+                        "UPDATE plugins
+                         SET last_error = ?1, last_error_at = ?2, consecutive_failures = ?3,
+                             total_failures = ?4, updated_at = ?2
+                         WHERE slug = ?5",
+                    )
+                    .bind(&truncated)
+                    .bind(&now_str)
+                    .bind(next_consecutive)
+                    .bind(next_total)
+                    .bind(slug)
+                    .execute(pool)
+                    .await?;
+                }
+            }
+            Self::Postgres(pool) => {
+                let c_i32 = i32::try_from(next_consecutive).unwrap_or(i32::MAX);
+                let t_i32 = i32::try_from(next_total).unwrap_or(i32::MAX);
+                if trip {
+                    sqlx::query(
+                        "UPDATE plugins
+                         SET status = 'auto_disabled', last_error = $1, last_error_at = $2,
+                             auto_disabled_at = $2, consecutive_failures = $3, total_failures = $4,
+                             updated_at = $2
+                         WHERE slug = $5",
+                    )
+                    .bind(&truncated)
+                    .bind(now)
+                    .bind(c_i32)
+                    .bind(t_i32)
+                    .bind(slug)
+                    .execute(pool)
+                    .await?;
+                } else {
+                    sqlx::query(
+                        "UPDATE plugins
+                         SET last_error = $1, last_error_at = $2, consecutive_failures = $3,
+                             total_failures = $4, updated_at = $2
+                         WHERE slug = $5",
+                    )
+                    .bind(&truncated)
+                    .bind(now)
+                    .bind(c_i32)
+                    .bind(t_i32)
+                    .bind(slug)
+                    .execute(pool)
+                    .await?;
+                }
+            }
+        }
+
+        Ok((next_consecutive, trip))
     }
 
     pub async fn update_plugin_settings(
@@ -598,41 +869,109 @@ impl DbPool {
 // High-Level Plugin Lifecycle & Sandboxed Execution on AppContext
 // ============================================================================
 
+pub fn write_plugin_files_atomically(
+    plugins_root: &Path,
+    slug: &str,
+    files: &BTreeMap<String, Vec<u8>>,
+    snapshot_prev_to: Option<&Path>,
+) -> Result<(), CoreError> {
+    std::fs::create_dir_all(plugins_root)?;
+    let target_dir = plugins_root.join(slug);
+    let stage_dir = plugins_root.join(format!(".staging-{slug}"));
+    if stage_dir.exists() {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+    }
+    std::fs::create_dir_all(&stage_dir)?;
+
+    for (rel, bytes) in files {
+        let dst = stage_dir.join(rel);
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&dst, bytes)?;
+    }
+
+    if target_dir.exists() {
+        if let Some(snap) = snapshot_prev_to {
+            if let Some(parent) = snap.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            if snap.exists() {
+                let _ = std::fs::remove_dir_all(snap);
+            }
+            std::fs::rename(&target_dir, snap)?;
+        } else {
+            std::fs::remove_dir_all(&target_dir)?;
+        }
+    }
+    std::fs::rename(&stage_dir, &target_dir)?;
+    Ok(())
+}
+
 impl AppContext {
-    fn plugins_store_dir(&self) -> PathBuf {
+    pub fn plugins_store_dir(&self) -> PathBuf {
         self.config.data_dir.join("plugins")
     }
 
-    fn plugin_fs_sandbox_dir(&self, slug: &str) -> PathBuf {
+    pub fn plugin_fs_sandbox_dir(&self, slug: &str) -> PathBuf {
         self.config.data_dir.join("plugin_data").join(slug)
     }
 
-    /// Persists an extracted, validated plugin package to disk and DB in `pending_approval` state.
-    pub async fn install_extracted_plugin(
+    /// Persists an extracted, validated plugin package to disk (preserving README/locales/admin_ui)
+    /// and DB in `pending_approval` state, optionally snapshotting an existing version for rollback.
+    pub async fn install_extracted_plugin_with_meta(
         &self,
         pkg: ExtractedPluginPackage,
+        meta: PluginInstallMeta,
+        snapshot_prev_to: Option<PathBuf>,
+        previous_version_override: Option<String>,
     ) -> Result<PluginRecord, CoreError> {
         let slug = pkg.manifest.slug.clone();
         let wasm_filename = pkg.manifest.wasm_file.clone();
-        let dest_dir = self.plugins_store_dir().join(&slug);
-        let dest_wasm = dest_dir.join(&wasm_filename);
-        let dest_toml = dest_dir.join("plugin.toml");
+        let root = self.plugins_store_dir();
 
-        let wasm_bytes = pkg.wasm_bytes.clone();
-        let raw_toml = pkg.raw_manifest_toml.clone();
+        let mut files = pkg.files.clone();
+        if !files.contains_key(&wasm_filename) {
+            files.insert(wasm_filename.clone(), pkg.wasm_bytes.clone());
+        }
+        if !files.contains_key("plugin.toml") {
+            files.insert(
+                "plugin.toml".to_string(),
+                pkg.raw_manifest_toml.as_bytes().to_vec(),
+            );
+        }
 
+        let slug_c = slug.clone();
         tokio::task::spawn_blocking(move || -> Result<(), CoreError> {
-            std::fs::create_dir_all(&dest_dir)?;
-            std::fs::write(&dest_wasm, &wasm_bytes)?;
-            std::fs::write(&dest_toml, raw_toml.as_bytes())?;
-            Ok(())
+            write_plugin_files_atomically(&root, &slug_c, &files, snapshot_prev_to.as_deref())
         })
         .await
         .map_err(|e| CoreError::Internal(format!("plugin install worker failed: {e}")))??;
 
         let rel_path = format!("{slug}/{wasm_filename}");
         self.db
-            .upsert_installed_plugin(&pkg.manifest, &rel_path, &pkg.wasm_sha256)
+            .upsert_installed_plugin_with_meta(
+                &pkg.manifest,
+                &rel_path,
+                &pkg.wasm_sha256,
+                &meta,
+                previous_version_override.as_deref(),
+            )
+            .await
+    }
+
+    pub async fn install_extracted_plugin(
+        &self,
+        pkg: ExtractedPluginPackage,
+    ) -> Result<PluginRecord, CoreError> {
+        let meta = PluginInstallMeta {
+            source_type: "upload".to_string(),
+            source_ref: String::new(),
+            signature_status: pkg.signature.status.as_str().to_string(),
+            signer_key_id: pkg.signature.key_id.clone(),
+            checksum_sha256: pkg.signature.checksums_sha256.clone(),
+        };
+        self.install_extracted_plugin_with_meta(pkg, meta, None, None)
             .await
     }
 
@@ -644,7 +983,15 @@ impl AppContext {
         self.plugin_runtime
             .validate_wasm(&pkg.wasm_bytes)
             .map_err(|e| CoreError::Validation(e.to_string()))?;
-        self.install_extracted_plugin(pkg).await
+        let meta = PluginInstallMeta {
+            source_type: "bundled".to_string(),
+            source_ref: slug.to_string(),
+            signature_status: "bundled".to_string(),
+            signer_key_id: "bundled:ferrous-cms".to_string(),
+            checksum_sha256: pkg.wasm_sha256.clone(),
+        };
+        self.install_extracted_plugin_with_meta(pkg, meta, None, None)
+            .await
     }
 
     /// Safely unpacks, validates, and installs a user-uploaded plugin `.zip` into `pending_approval`.
@@ -684,6 +1031,31 @@ impl AppContext {
             let mut names = BTreeMap::new();
             names.insert("vi".to_string(), ct.name_vi.clone());
             names.insert("en".to_string(), ct.name_en.clone());
+            let schema = ct
+                .fields
+                .iter()
+                .map(|f| {
+                    let ft = match f.field_type.as_str() {
+                        "textarea" => crate::cms_models::FieldType::Textarea,
+                        "number" => crate::cms_models::FieldType::Number,
+                        "boolean" => crate::cms_models::FieldType::Boolean,
+                        "select" => crate::cms_models::FieldType::Select,
+                        "date" => crate::cms_models::FieldType::Date,
+                        "media" => crate::cms_models::FieldType::Media,
+                        "relation" => crate::cms_models::FieldType::Relation,
+                        _ => crate::cms_models::FieldType::Text,
+                    };
+                    crate::cms_models::FieldSchema {
+                        key: f.key.clone(),
+                        label_vi: f.label_vi.clone(),
+                        label_en: f.label_en.clone(),
+                        field_type: ft,
+                        required: f.required,
+                        options: f.options.clone(),
+                        target_content_type: f.target_content_type.clone(),
+                    }
+                })
+                .collect();
             self.db
                 .create_content_type(UpsertContentTypeParams {
                     slug: ct.slug.clone(),
@@ -692,7 +1064,7 @@ impl AppContext {
                     module_owner: format!("plugin:{slug}"),
                     has_archive: true,
                     url_prefix: ct.slug.clone(),
-                    schema: Vec::new(),
+                    schema,
                     icon: "puzzle".to_string(),
                 })
                 .await?;
@@ -703,19 +1075,79 @@ impl AppContext {
             .await
     }
 
-    /// Uninstalls a plugin from DB (`plugin_kv` cascades) and removes its files from disk.
-    pub async fn uninstall_plugin(&self, slug: &str) -> Result<bool, CoreError> {
-        let deleted = self.db.delete_plugin(slug).await?;
-        if deleted {
-            let p_dir = self.plugins_store_dir().join(slug);
-            let d_dir = self.plugin_fs_sandbox_dir(slug);
+    /// Re-enables a `disabled` or `auto_disabled` plugin using its previously approved permissions,
+    /// resetting circuit-breaker failure counters cleanly.
+    pub async fn enable_plugin(&self, slug: &str) -> Result<PluginRecord, CoreError> {
+        let rec = self
+            .db
+            .get_plugin_by_slug(slug)
+            .await?
+            .ok_or_else(|| CoreError::NotFound(format!("plugin '{slug}' not found")))?;
+        if rec.status == "pending_approval" {
+            return Err(CoreError::Forbidden(
+                "plugin must undergo permission approval before activation".to_string(),
+            ));
+        }
+        if rec.status == "uninstalled_preserved" {
+            return Err(CoreError::Validation(
+                "plugin executable was uninstalled (data preserved); reinstall the package to activate"
+                    .to_string(),
+            ));
+        }
+        let approved = rec.approved_permissions.clone();
+        self.db
+            .set_plugin_approval_and_status(&rec.slug, &approved, "active")
+            .await
+    }
+
+    /// Uninstalls a plugin safely:
+    /// - `purge_data = false` (default): removes executable `.wasm` / templates from disk and marks
+    ///   `uninstalled_preserved`, keeping `plugin_kv`, `settings_json`, and `plugin_data/<slug>/` intact.
+    /// - `purge_data = true`: permanently deletes DB record (cascading `plugin_kv`), sandbox files,
+    ///   and rollback snapshots.
+    pub async fn uninstall_plugin_with_options(
+        &self,
+        slug: &str,
+        purge_data: bool,
+    ) -> Result<bool, CoreError> {
+        let Some(existing) = self.db.get_plugin_by_slug(slug).await? else {
+            return Ok(false);
+        };
+        let p_dir = self.plugins_store_dir().join(&existing.slug);
+        if purge_data {
+            let deleted = self.db.delete_plugin(&existing.slug).await?;
+            let d_dir = self.plugin_fs_sandbox_dir(&existing.slug);
+            let hist_dir = self
+                .plugins_store_dir()
+                .join(".history")
+                .join(&existing.slug);
             let _ = tokio::task::spawn_blocking(move || {
                 let _ = std::fs::remove_dir_all(p_dir);
                 let _ = std::fs::remove_dir_all(d_dir);
+                let _ = std::fs::remove_dir_all(hist_dir);
             })
             .await;
+            let _ = self
+                .db
+                .delete_extension_versions("plugin", &existing.slug)
+                .await;
+            Ok(deleted)
+        } else {
+            let marked = self
+                .db
+                .mark_plugin_uninstalled_preserved(&existing.slug)
+                .await?;
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = std::fs::remove_dir_all(p_dir);
+            })
+            .await;
+            Ok(marked)
         }
-        Ok(deleted)
+    }
+
+    /// Backward-compatible uninstall helper (defaults to safe non-destructive preserve).
+    pub async fn uninstall_plugin(&self, slug: &str) -> Result<bool, CoreError> {
+        self.uninstall_plugin_with_options(slug, false).await
     }
 
     async fn build_site_context(&self, locale: &str) -> PluginSiteContext {
@@ -738,8 +1170,8 @@ impl AppContext {
     }
 
     /// Executes a single active plugin inside the Wasmtime sandbox on Tokio's blocking pool,
-    /// persisting approved KV writes on success and recording `last_error` cleanly on trap/timeout
-    /// without ever crashing the CMS.
+    /// persisting approved KV writes on success and applying the fault circuit breaker on
+    /// trap/timeout/OOM so malfunctioning plugins auto-disable cleanly without crashing the CMS.
     pub async fn execute_plugin(
         &self,
         plugin: &PluginRecord,
@@ -806,13 +1238,14 @@ impl AppContext {
                         .write_plugin_kv_batch(&plugin.id, &output.kv_writes)
                         .await?;
                 }
+                if plugin.consecutive_failures > 0 {
+                    let _ = self.db.reset_plugin_failures(&plugin.slug).await;
+                }
                 Ok(output)
             }
             Ok(Err(err_msg)) => {
                 tracing::warn!(plugin = %plugin.slug, kind, name, error = %err_msg, "sandboxed plugin failed cleanly");
-                let _ = self
-                    .db
-                    .record_plugin_last_error(&plugin.slug, &err_msg)
+                self.handle_plugin_fault(&plugin.slug, kind, name, &err_msg)
                     .await;
                 Err(CoreError::Validation(format!(
                     "plugin '{}' execution failed: {err_msg}",
@@ -821,14 +1254,50 @@ impl AppContext {
             }
             Err(join_err) => {
                 let msg = format!("plugin worker join error: {join_err}");
-                let _ = self.db.record_plugin_last_error(&plugin.slug, &msg).await;
+                self.handle_plugin_fault(&plugin.slug, kind, name, &msg)
+                    .await;
                 Err(CoreError::Internal(msg))
             }
         }
     }
 
+    async fn handle_plugin_fault(&self, slug: &str, kind: &str, name: &str, err_msg: &str) {
+        let policy = self.db.get_extension_policy().await;
+        if let Ok((failures, tripped)) = self
+            .db
+            .record_plugin_failure_with_breaker(slug, err_msg, policy.circuit_breaker_threshold)
+            .await
+        {
+            if tripped {
+                tracing::error!(
+                    plugin = %slug,
+                    consecutive_failures = failures,
+                    threshold = policy.circuit_breaker_threshold,
+                    "circuit breaker tripped — plugin auto-disabled"
+                );
+                let _ = self
+                    .db
+                    .append_audit_log(
+                        None,
+                        "circuit-breaker",
+                        "127.0.0.1",
+                        "plugin.auto_disabled",
+                        "plugin",
+                        slug,
+                        json!({
+                            "kind": kind,
+                            "name": name,
+                            "consecutiveFailures": failures,
+                            "threshold": policy.circuit_breaker_threshold,
+                            "lastError": err_msg.chars().take(300).collect::<String>(),
+                        }),
+                    )
+                    .await;
+            }
+        }
+    }
+
     /// Runs `filter:seo.meta` across all active plugins declaring & approved for that hook.
-    /// Fault-isolated: if any plugin traps/fails, the previous SEO metadata is preserved intact.
     pub async fn run_seo_meta_filters(
         &self,
         mut meta: SeoMetaPayload,
@@ -866,8 +1335,7 @@ impl AppContext {
         meta
     }
 
-    /// Dispatches a non-blocking action hook (e.g. `action:entry.published`, `action:contact.submitted`,
-    /// `action:order.created`) across all active plugins approved for that hook.
+    /// Dispatches a non-blocking action hook across all active plugins approved for that hook.
     pub async fn run_plugin_action_hooks(&self, hook_name: &str, payload: Value, locale: &str) {
         let Ok(plugins) = self.db.list_plugins().await else {
             return;
