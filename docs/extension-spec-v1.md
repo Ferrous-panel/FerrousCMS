@@ -143,3 +143,35 @@ All external installs (`.zip` upload, HTTPS URL, GitHub Release, or External Reg
    - Every WASM trap, fuel exhaustion, OOM, or epoch timeout increments `consecutive_failures` and `total_failures`.
    - Reaching `circuitBreakerThreshold` (default `3`, configurable `1..=20` in `PUT /api/v1/extensions/policy`) automatically transitions the plugin to `status = "auto_disabled"`, logs `plugin.auto_disabled` to the audit log, and stops dispatching calls until an administrator inspects and re-enables it via `POST /api/v1/plugins/{slug}/enable`.
 
+---
+
+## 7. Unified Developer CLI (`ferrous-cms`)
+
+All extension authoring, validation, deterministic packaging, Ed25519 signing, and live hot-reload live inside the single `ferrous-cms` binary:
+
+```bash
+# 1. Generate a publisher Ed25519 signing keypair (.key 0600 + .pub)
+ferrous-cms keygen --out ~/.ferrous-keys --name studio
+
+# 2. Scaffold, validate, live-dev, pack & sign a Theme
+ferrous-cms theme new ./my-theme --id studio.nordic --name "Studio Nordic" --category news
+ferrous-cms theme validate ./my-theme
+ferrous-cms theme dev ./my-theme --data-dir ./dev-data --bind 127.0.0.1:8080
+ferrous-cms theme pack ./my-theme --sign-key ~/.ferrous-keys/studio.key
+ferrous-cms theme validate ./my-theme/studio-nordic-0.1.0.zip --trusted-key ~/.ferrous-keys/studio.pub
+
+# 3. Scaffold, build, validate, live-dev, pack & sign a WASM Plugin
+ferrous-cms plugin new ./my-plugin --id studio.vietship --name "VietShip" --template shipping
+ferrous-cms plugin pack ./my-plugin --build --sign-key ~/.ferrous-keys/studio.key
+ferrous-cms plugin validate ./my-plugin/studio-vietship-0.1.0.zip --trusted-key ~/.ferrous-keys/studio.pub
+ferrous-cms plugin dev ./my-plugin --data-dir ./dev-data --bind 127.0.0.1:8080
+
+# 4. Sign an existing directory or .zip (supports CI via --key-env / --sign-key-env)
+ferrous-cms plugin sign ./my-plugin-1.0.0.zip --key-env FERROUS_SIGNING_KEY
+```
+
+See also:
+- [Plugin Hooks, ABI v1 & Admin UI Reference](plugin-hooks-reference.md)
+- [Versioning, Compatibility & Deprecation Policy](versioning-and-deprecation.md)
+
+

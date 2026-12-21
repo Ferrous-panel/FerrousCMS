@@ -46,7 +46,7 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 - [x] **Phase E2 + 4-Pillar Security Audit — External Installer (ZIP/HTTPS/GitHub/Registry), Staging Inspect & Trust Keys, Anti-TOCTOU Rollback, Safe Uninstall, 5-Fault Circuit Breaker & Full Security/Dual-DB/Panel Hardening**
 - [x] **Phase E3 — Full Plugin Extension Points (`ferrous_host::http_request` DNS-Pinned HTTPS SSRF Guard, Hooks, Filters, Dynamic-Auth `/api/v1/ext/*` REST APIs, Rich `block_defs`, Custom `field_types`, Zero-JS Schema UI + Sandboxed `<iframe sandbox="allow-scripts">` Nonce Bridge, Dashboard Widgets, Cron Scheduler, Fail-Open Shop Shipping & Payment Verify/Refund)**
 - [ ] **Phase E4 — No-Code Visual Page Builder (Header/Footer/Pages/Templates/Widgets), Global Design Tokens, Responsive Controls, Multi-Level Menus, Reusable Patterns, Undo/Redo, Export/Import & Custom CSS**
-- [ ] **Phase E5 — Developer CLI Tooling (`keygen`, `theme|plugin new|dev|validate|pack|sign` with hot reload) & Full Spec/Hooks/Versioning Docs**
+- [x] **Phase E5 — Unified Developer CLI Tooling (`ferrous-cms keygen`, `theme|plugin new|dev|validate|pack|sign` with hot reload) & Full Spec/Hooks/Versioning Docs**
 - [ ] **Phase E6 — Standalone External Theme & External Plugin Repositories + End-to-End Acceptance Verification**
 
 ### Verified Quality & Lighthouse Scores (Chrome + Lighthouse 13.8.0)
@@ -99,6 +99,7 @@ printf '%s' 'ChangeMe-StrongPass-2026!' | DATABASE_URL="sqlite://./data/ferrous-
 
 ### 4. CLI Commands
 ```bash
+# Server & operations
 ferrous-cms serve [--config cms.toml] [--bind 127.0.0.1:8080]
 ferrous-cms migrate [--config cms.toml]
 ferrous-cms install --admin-user ... --admin-email ... --admin-pass-stdin [--profile news|shop|company|portfolio]
@@ -107,6 +108,19 @@ ferrous-cms restore --input path.tar.zst
 ferrous-cms user list | create | reset-password
 ferrous-cms health --url http://127.0.0.1:8080/healthz
 ferrous-cms version [--json]
+
+# Extension Developer Tooling (Spec v1 / ABI v1)
+ferrous-cms keygen --out ~/.ferrous-keys --name publisher
+ferrous-cms theme new <dir> --id author.name --name "Theme Title"
+ferrous-cms theme validate <dir-or-zip> [--trusted-key publisher.pub]
+ferrous-cms theme pack <dir> [--out theme.zip] [--sign-key publisher.key]
+ferrous-cms theme sign <dir-or-zip> --key publisher.key [--out signed.zip]
+ferrous-cms theme dev <dir> --data-dir ./dev-data [--bind 127.0.0.1:8080]
+ferrous-cms plugin new <dir> --id author.name --name "Plugin Title" [--template basic|shipping|widget]
+ferrous-cms plugin validate <dir-or-zip> [--trusted-key publisher.pub]
+ferrous-cms plugin pack <dir> [--build] [--out plugin.zip] [--sign-key publisher.key]
+ferrous-cms plugin sign <dir-or-zip> --key publisher.key [--out signed.zip]
+ferrous-cms plugin dev <dir> --data-dir ./dev-data [--bind 127.0.0.1:8080]
 ```
 
 ---
@@ -127,14 +141,16 @@ ferrous-cms version [--json]
 │   ├── theme/                         # MiniJinja sandbox, ammonia sanitizer, Spec v1 theme manifest & child-theme engine
 │   ├── plugin-host/                   # Wasmtime 36 sandbox runtime (RAM/fuel/epoch limits), SHA-256 cache & Spec v1 ZIP verifier
 │   ├── plugin-sdk/                    # Stable plugin ABI v1 & Spec v1 manifest SDK
-│   ├── cli/                           # `ferrous-cms` standalone & Panel-managed single production binary
+│   ├── cli/                           # `ferrous-cms` unified production binary & Extension Developer CLI
 │   └── modules/                       # Toggleable site modules: news, shop, company, portfolio
 ├── admin-ui/                          # React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (dev/build only)
 ├── themes/                            # 4 built-in themes embedded via rust-embed (press, atelier, foundry, folio)
 ├── plugins/                           # 3 sample Rust WASM plugins (`samples/` source + `bundled/` .wasm)
 └── docs/
     ├── architecture.md                # Full architecture & database schema reference
-    ├── extension-spec-v1.md           # FerrousCMS Extension Spec v1 (package layout, Ed25519 signing, JSON Schemas, Registry v1)
+    ├── extension-spec-v1.md           # FerrousCMS Extension Spec v1 (package layout, Ed25519 signing, CLI, JSON Schemas, Registry v1)
+    ├── plugin-hooks-reference.md      # Complete 21-hook catalog, ABI v1 host imports, SSRF policy & Schema/Iframe Admin UI spec
+    ├── versioning-and-deprecation.md  # SemVer compatibility, deprecation window, circuit breaker & Ed25519 key rotation policy
     ├── api-and-webhooks.md            # OpenAPI 3.1, HMAC webhook verification, media & backup guide
     ├── themes-and-customizer.md       # Theme engine, child themes, safe ZIP installer & Live Customizer
     ├── modules-guide.md               # News, Shop (i64 money + COD/VietQR), Company & Portfolio modules

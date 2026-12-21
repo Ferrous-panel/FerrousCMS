@@ -17,9 +17,17 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 ferrous-cms-core = { workspace = true }
+ferrous-cms-extension-spec = { workspace = true }
+ferrous-cms-plugin-host = { workspace = true }
+ferrous-cms-plugin-sdk = { workspace = true }
+ferrous-cms-theme = { workspace = true }
 ferrous-cms-web = { workspace = true }
+hex = { workspace = true }
 reqwest = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+zeroize = { workspace = true }
+zip = { workspace = true }

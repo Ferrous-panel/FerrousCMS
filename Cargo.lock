@@ -1232,12 +1232,20 @@ dependencies = [
  "axum",
  "clap",
  "ferrous-cms-core",
+ "ferrous-cms-extension-spec",
+ "ferrous-cms-plugin-host",
+ "ferrous-cms-plugin-sdk",
+ "ferrous-cms-theme",
  "ferrous-cms-web",
+ "hex",
  "reqwest",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
+ "zip",
 ]
 
 [[package]]

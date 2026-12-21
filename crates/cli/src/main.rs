@@ -1,3 +1,5 @@
+mod dev_tools;
+
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use ferrous_cms_core::backup::{create_backup, restore_backup};
@@ -97,6 +99,176 @@ enum Command {
     Version {
         #[arg(long)]
         json: bool,
+    },
+    /// Generate an Ed25519 publisher signing keypair (.key 0600 + .pub).
+    Keygen {
+        /// Directory where `<name>.key` and `<name>.pub` will be created.
+        #[arg(long, default_value = ".")]
+        out: PathBuf,
+        /// File prefix for the generated keypair.
+        #[arg(long, default_value = "ferrous-publisher")]
+        name: String,
+    },
+    /// Theme developer tooling (new, validate, pack, sign, dev hot-reload).
+    Theme {
+        #[command(subcommand)]
+        action: ThemeCommand,
+    },
+    /// WebAssembly plugin developer tooling (new, validate, pack, sign, dev hot-reload).
+    Plugin {
+        #[command(subcommand)]
+        action: PluginCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ThemeCommand {
+    /// Scaffold a new Extension Spec v1 theme directory.
+    New {
+        /// Target directory to create.
+        dir: PathBuf,
+        /// Canonical Spec v1 ID in `author.name` format (e.g. `studio.nordic`).
+        #[arg(long)]
+        id: String,
+        /// Human-readable theme title.
+        #[arg(long)]
+        name: String,
+        /// Optional custom URL slug (defaults to derived from --id).
+        #[arg(long)]
+        slug: Option<String>,
+        /// Theme category (news, shop, company, portfolio, general).
+        #[arg(long, default_value = "general")]
+        category: String,
+        /// Optional parent theme slug for child themes.
+        #[arg(long, default_value = "")]
+        parent: String,
+        /// Author / studio name.
+        #[arg(long, default_value = "FerrousCMS Author")]
+        author: String,
+    },
+    /// Validate a theme directory or `.zip` archive (manifest, Spec v1, MiniJinja compile, signature).
+    Validate {
+        /// Path to theme directory or `.zip` file.
+        target: PathBuf,
+        /// Optional trusted Ed25519 public key (base64/hex or path to `.pub` file). Repeatable.
+        #[arg(long = "trusted-key")]
+        trusted_keys: Vec<String>,
+    },
+    /// Package a theme directory into a deterministic Spec v1 `.zip` (optionally Ed25519-signed).
+    Pack {
+        /// Path to theme directory.
+        dir: PathBuf,
+        /// Output `.zip` path (defaults to `<dir>/<slug>-<version>.zip`).
+        #[arg(long, short = 'o')]
+        out: Option<PathBuf>,
+        /// Path to Ed25519 private key file (`.key`) to sign the package.
+        #[arg(long)]
+        sign_key: Option<PathBuf>,
+        /// Environment variable containing the Ed25519 private key (CI-friendly).
+        #[arg(long)]
+        sign_key_env: Option<String>,
+    },
+    /// Sign a theme directory or `.zip` archive with an Ed25519 key.
+    Sign {
+        /// Path to theme directory or `.zip` archive.
+        target: PathBuf,
+        /// Path to Ed25519 private key file (`.key`).
+        #[arg(long)]
+        key: Option<PathBuf>,
+        /// Environment variable containing the Ed25519 private key.
+        #[arg(long)]
+        key_env: Option<String>,
+        /// Optional output `.zip` path.
+        #[arg(long, short = 'o')]
+        out: Option<PathBuf>,
+    },
+    /// Watch a theme directory, validate & hot-reload into `<data_dir>/themes/<slug>`, and run dev server.
+    Dev {
+        /// Path to theme source directory.
+        dir: PathBuf,
+        /// Override HTTP bind address (defaults to config bind_addr, e.g. 127.0.0.1:8080).
+        #[arg(long)]
+        bind: Option<String>,
+        /// Watch and sync theme files without starting an embedded HTTP server.
+        #[arg(long)]
+        no_server: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum PluginCommand {
+    /// Scaffold a new Rust `wasm32-unknown-unknown` Extension Spec v1 / ABI v1 plugin project.
+    New {
+        /// Target directory to create.
+        dir: PathBuf,
+        /// Canonical Spec v1 ID in `author.name` format (e.g. `acme.vietship`).
+        #[arg(long)]
+        id: String,
+        /// Human-readable plugin name.
+        #[arg(long)]
+        name: String,
+        /// Optional custom URL slug (defaults to derived from --id).
+        #[arg(long)]
+        slug: Option<String>,
+        /// Starter template (`basic`, `shipping`, or `widget`).
+        #[arg(long, default_value = "basic")]
+        template: String,
+        /// Author / studio name.
+        #[arg(long, default_value = "FerrousCMS Author")]
+        author: String,
+        /// Optional local path to `crates/plugin-sdk` instead of GitHub git dependency.
+        #[arg(long)]
+        sdk_path: Option<PathBuf>,
+    },
+    /// Validate a plugin directory or `.zip` archive (manifest, ABI v1, Wasmtime bytecode, signature).
+    Validate {
+        /// Path to plugin directory or `.zip` file.
+        target: PathBuf,
+        /// Optional trusted Ed25519 public key (base64/hex or path to `.pub` file). Repeatable.
+        #[arg(long = "trusted-key")]
+        trusted_keys: Vec<String>,
+    },
+    /// Package a plugin directory into a deterministic Spec v1 `.zip` (optionally compiling WASM & signing).
+    Pack {
+        /// Path to plugin directory.
+        dir: PathBuf,
+        /// Output `.zip` path (defaults to `<dir>/<slug>-<version>.zip`).
+        #[arg(long, short = 'o')]
+        out: Option<PathBuf>,
+        /// Run `cargo build --release --target wasm32-unknown-unknown` before packing.
+        #[arg(long)]
+        build: bool,
+        /// Path to Ed25519 private key file (`.key`) to sign the package.
+        #[arg(long)]
+        sign_key: Option<PathBuf>,
+        /// Environment variable containing the Ed25519 private key (CI-friendly).
+        #[arg(long)]
+        sign_key_env: Option<String>,
+    },
+    /// Sign a plugin directory or `.zip` archive with an Ed25519 key.
+    Sign {
+        /// Path to plugin directory or `.zip` archive.
+        target: PathBuf,
+        /// Path to Ed25519 private key file (`.key`).
+        #[arg(long)]
+        key: Option<PathBuf>,
+        /// Environment variable containing the Ed25519 private key.
+        #[arg(long)]
+        key_env: Option<String>,
+        /// Optional output `.zip` path.
+        #[arg(long, short = 'o')]
+        out: Option<PathBuf>,
+    },
+    /// Watch a Rust plugin directory, rebuild `wasm32-unknown-unknown`, hot-reload, and run dev server.
+    Dev {
+        /// Path to plugin project directory.
+        dir: PathBuf,
+        /// Override HTTP bind address (defaults to config bind_addr, e.g. 127.0.0.1:8080).
+        #[arg(long)]
+        bind: Option<String>,
+        /// Watch and rebuild/sync plugin without starting an embedded HTTP server.
+        #[arg(long)]
+        no_server: bool,
     },
 }
 
@@ -350,6 +522,123 @@ async fn main() -> Result<()> {
             res?;
             Ok(())
         }
+        Command::Keygen { ref out, ref name } => dev_tools::cmd_keygen(out, name),
+        Command::Theme { ref action } => {
+            let data_dir = cli
+                .data_dir
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("./data"));
+            match action {
+                ThemeCommand::New {
+                    dir,
+                    id,
+                    name,
+                    slug,
+                    category,
+                    parent,
+                    author,
+                } => dev_tools::cmd_theme_new(
+                    dir,
+                    id,
+                    name,
+                    slug.as_deref(),
+                    category,
+                    parent,
+                    author,
+                ),
+                ThemeCommand::Validate {
+                    target,
+                    trusted_keys,
+                } => dev_tools::cmd_theme_validate(target, &data_dir, trusted_keys),
+                ThemeCommand::Pack {
+                    dir,
+                    out,
+                    sign_key,
+                    sign_key_env,
+                } => dev_tools::cmd_theme_pack(
+                    dir,
+                    out.as_deref(),
+                    sign_key.as_deref(),
+                    sign_key_env.as_deref(),
+                    &data_dir,
+                ),
+                ThemeCommand::Sign {
+                    target,
+                    key,
+                    key_env,
+                    out,
+                } => dev_tools::cmd_theme_sign(
+                    target,
+                    key.as_deref(),
+                    key_env.as_deref(),
+                    out.as_deref(),
+                    &data_dir,
+                ),
+                ThemeCommand::Dev {
+                    dir,
+                    bind,
+                    no_server,
+                } => {
+                    let cfg = load_effective_config(&cli, bind.as_deref())?;
+                    dev_tools::cmd_theme_dev(dir, cfg, *no_server, shutdown_signal()).await
+                }
+            }
+        }
+        Command::Plugin { ref action } => match action {
+            PluginCommand::New {
+                dir,
+                id,
+                name,
+                slug,
+                template,
+                author,
+                sdk_path,
+            } => dev_tools::cmd_plugin_new(
+                dir,
+                id,
+                name,
+                slug.as_deref(),
+                template,
+                author,
+                sdk_path.as_deref(),
+            ),
+            PluginCommand::Validate {
+                target,
+                trusted_keys,
+            } => dev_tools::cmd_plugin_validate(target, trusted_keys),
+            PluginCommand::Pack {
+                dir,
+                out,
+                build,
+                sign_key,
+                sign_key_env,
+            } => dev_tools::cmd_plugin_pack(
+                dir,
+                out.as_deref(),
+                *build,
+                sign_key.as_deref(),
+                sign_key_env.as_deref(),
+            ),
+            PluginCommand::Sign {
+                target,
+                key,
+                key_env,
+                out,
+            } => dev_tools::cmd_plugin_sign(
+                target,
+                key.as_deref(),
+                key_env.as_deref(),
+                out.as_deref(),
+            ),
+            PluginCommand::Dev {
+                dir,
+                bind,
+                no_server,
+            } => {
+                let cfg = load_effective_config(&cli, bind.as_deref())?;
+                dev_tools::cmd_plugin_dev(dir, cfg, *no_server, shutdown_signal()).await
+            }
+        },
     }
 }
 
