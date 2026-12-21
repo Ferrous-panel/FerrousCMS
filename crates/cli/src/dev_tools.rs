@@ -1242,7 +1242,7 @@ admin_iframe = false
 slug = "rates"
 title_vi = "Biểu phí vận chuyển"
 title_en = "Shipping Rates"
-permission = "shop.manage"
+required_permission = "shop.manage"
 ui_mode = "schema"
 
 [[permissions.dashboard_widgets]]
@@ -1260,7 +1260,9 @@ default_value = "30000"
 "#
             ),
             r##"use ferrous_cms_plugin_sdk::{
-    PluginInvokeRequest, PluginInvokeResponse, PluginKvWrite,
+    AdminUiDocument, DashboardWidgetPayload, PluginInvokeRequest, PluginInvokeResponse,
+    PluginKvWrite, ShipmentCreateRequest, ShipmentCreateResponse, ShippingQuoteOption,
+    ShippingQuoteRequest, ShippingQuoteResponse,
 };
 use serde_json::{json, Value};
 
@@ -1304,66 +1306,74 @@ fn handle(req: PluginInvokeRequest) -> PluginInvokeResponse {
         .max(0);
 
     match (req.kind.as_str(), req.name.as_str()) {
-        ("hook", "shipping:quote") => {
-            let subtotal = req
-                .payload
-                .get("subtotalAmount")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            let std_fee = if subtotal >= 500_000 { 0 } else { standard_fee };
-            PluginInvokeResponse::success(json!({
-                "options": [
-                    {
-                        "serviceCode": "standard",
-                        "serviceName": "Giao tiêu chuẩn (2-3 ngày)",
-                        "feeAmount": std_fee,
-                        "estimatedDays": 3
+        ("shipping", "shipping:quote") => {
+            let q: ShippingQuoteRequest = match serde_json::from_value(req.payload) {
+                Ok(v) => v,
+                Err(e) => return PluginInvokeResponse::failure(format!("invalid quote req: {e}")),
+            };
+            let std_fee = if q.subtotal_amount >= 500_000 { 0 } else { standard_fee };
+            let resp = ShippingQuoteResponse {
+                quotes: vec![
+                    ShippingQuoteOption {
+                        service_code: "standard".to_string(),
+                        label: "Giao tiêu chuẩn (2-3 ngày)".to_string(),
+                        fee_amount: std_fee,
+                        estimated_days: "2-3".to_string(),
                     },
-                    {
-                        "serviceCode": "express",
-                        "serviceName": "Giao hỏa tốc (24h)",
-                        "feeAmount": standard_fee.saturating_add(25_000),
-                        "estimatedDays": 1
-                    }
-                ]
-            }))
+                    ShippingQuoteOption {
+                        service_code: "express".to_string(),
+                        label: "Giao hỏa tốc (24h)".to_string(),
+                        fee_amount: standard_fee.saturating_add(25_000),
+                        estimated_days: "1".to_string(),
+                    },
+                ],
+            };
+            PluginInvokeResponse::success(serde_json::to_value(resp).unwrap_or(Value::Null))
         }
-        ("hook", "shipping:create_shipment") => {
-            let order_no = req
-                .payload
-                .get("orderNumber")
-                .and_then(Value::as_str)
-                .unwrap_or("ORD");
-            let mut res = PluginInvokeResponse::success(json!({
-                "trackingCode": format!("SHIP-{order_no}"),
-                "status": "created"
-            }));
+        ("shipping", "shipping:create_shipment") => {
+            let s: ShipmentCreateRequest = match serde_json::from_value(req.payload) {
+                Ok(v) => v,
+                Err(e) => return PluginInvokeResponse::failure(format!("invalid shipment req: {e}")),
+            };
+            let tracking = format!("SHIP-{}", s.order_number);
+            let resp = ShipmentCreateResponse {
+                tracking_code: tracking.clone(),
+                carrier_status: "created".to_string(),
+                label_url: String::new(),
+            };
+            let mut res = PluginInvokeResponse::success(serde_json::to_value(resp).unwrap_or(Value::Null));
             res.kv_writes.push(PluginKvWrite {
                 key: "last_order".to_string(),
-                value: json!(order_no),
+                value: json!(s.order_number),
             });
             res
         }
-        ("widget", "shipments") => PluginInvokeResponse::success(json!({
-            "kind": "metric",
-            "title": "Carrier Shipping",
-            "value": format!("{standard_fee} VND"),
-            "subtitle": "Standard base rate"
-        })),
-        ("admin_page", "rates") => PluginInvokeResponse::success(json!({
-            "title": "Shipping Rates",
-            "subtitle": "Declarative Zero-JS Admin UI",
-            "components": [
-                {
+        ("dashboard_widget", "shipments") => {
+            let w = DashboardWidgetPayload {
+                kind: "metric".to_string(),
+                value: format!("{standard_fee} VND"),
+                subtitle: "Standard base rate".to_string(),
+                tone: "info".to_string(),
+                items: Vec::new(),
+            };
+            PluginInvokeResponse::success(serde_json::to_value(w).unwrap_or(Value::Null))
+        }
+        ("admin_page", "rates") => {
+            let doc = AdminUiDocument {
+                title: "Shipping Rates".to_string(),
+                subtitle: "Declarative Zero-JS Admin UI".to_string(),
+                notice: String::new(),
+                components: vec![json!({
                     "type": "table",
                     "headers": ["Service", "Base Fee (VND)", "ETA"],
                     "rows": [
                         ["standard", format!("{standard_fee}"), "2-3 days"],
                         ["express", format!("{}", standard_fee.saturating_add(25_000)), "24h"]
                     ]
-                }
-            ]
-        })),
+                })],
+            };
+            PluginInvokeResponse::success(serde_json::to_value(doc).unwrap_or(Value::Null))
+        }
         _ => PluginInvokeResponse::failure(format!("unhandled {}:{}", req.kind, req.name)),
     }
 }
@@ -1412,7 +1422,7 @@ kind = "metric"
 slug = "overview"
 title_vi = "{name}"
 title_en = "{name}"
-permission = "plugins.manage"
+required_permission = "plugins.manage"
 ui_mode = "schema"
 
 [[permissions.cron_jobs]]
@@ -1422,9 +1432,10 @@ description = "Periodic snapshot update"
 "#
             ),
             r##"use ferrous_cms_plugin_sdk::{
-    PluginInvokeRequest, PluginInvokeResponse, PluginKvWrite,
+    AdminUiDocument, DashboardWidgetPayload, PluginInvokeRequest, PluginInvokeResponse,
+    PluginKvWrite,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[no_mangle]
 pub extern "C" fn fcms_alloc(len: i32) -> i32 {
@@ -1458,18 +1469,29 @@ pub extern "C" fn fcms_invoke(req_ptr: i32, req_len: i32) -> i64 {
 
 fn handle(req: PluginInvokeRequest) -> PluginInvokeResponse {
     match (req.kind.as_str(), req.name.as_str()) {
-        ("widget", "overview") => PluginInvokeResponse::success(json!({
-            "kind": "metric",
-            "title": "Plugin Active",
-            "value": "OK",
-            "subtitle": req.context.site_title
-        })),
-        ("admin_page", "overview") => PluginInvokeResponse::success(json!({
-            "title": "Plugin Overview",
-            "components": [
-                { "type": "alert", "level": "info", "message": "Zero-JS Schema Admin Page is active." }
-            ]
-        })),
+        ("dashboard_widget", "overview") => {
+            let w = DashboardWidgetPayload {
+                kind: "metric".to_string(),
+                value: "OK".to_string(),
+                subtitle: req.context.site_title,
+                tone: "info".to_string(),
+                items: Vec::new(),
+            };
+            PluginInvokeResponse::success(serde_json::to_value(w).unwrap_or(Value::Null))
+        }
+        ("admin_page", "overview") => {
+            let doc = AdminUiDocument {
+                title: "Plugin Overview".to_string(),
+                subtitle: String::new(),
+                notice: String::new(),
+                components: vec![json!({
+                    "type": "alert",
+                    "level": "info",
+                    "message": "Zero-JS Schema Admin Page is active."
+                })],
+            };
+            PluginInvokeResponse::success(serde_json::to_value(doc).unwrap_or(Value::Null))
+        }
         ("cron", "refresh") => {
             let mut res = PluginInvokeResponse::success(json!({ "refreshed": true }));
             res.kv_writes.push(PluginKvWrite {
@@ -1530,7 +1552,7 @@ kind = "metric"
 "#
             ),
             r##"use ferrous_cms_plugin_sdk::{
-    PluginInvokeRequest, PluginInvokeResponse, SeoMetaPayload,
+    DashboardWidgetPayload, PluginInvokeRequest, PluginInvokeResponse, SeoMetaPayload,
 };
 use serde_json::{json, Value};
 
@@ -1578,12 +1600,16 @@ fn handle(req: PluginInvokeRequest) -> PluginInvokeResponse {
             "pong": true,
             "site": req.context.site_title
         })),
-        ("widget", "status") => PluginInvokeResponse::success(json!({
-            "kind": "metric",
-            "title": "Ready",
-            "value": "v0.1.0",
-            "subtitle": "WASM ABI v1"
-        })),
+        ("dashboard_widget", "status") => {
+            let w = DashboardWidgetPayload {
+                kind: "metric".to_string(),
+                value: "v0.1.0".to_string(),
+                subtitle: "WASM ABI v1".to_string(),
+                tone: "info".to_string(),
+                items: Vec::new(),
+            };
+            PluginInvokeResponse::success(serde_json::to_value(w).unwrap_or(Value::Null))
+        }
         _ => PluginInvokeResponse::failure(format!("unhandled {}:{}", req.kind, req.name)),
     }
 }

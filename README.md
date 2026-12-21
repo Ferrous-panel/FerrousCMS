@@ -47,7 +47,7 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 - [x] **Phase E3 — Full Plugin Extension Points (`ferrous_host::http_request` DNS-Pinned HTTPS SSRF Guard, Hooks, Filters, Dynamic-Auth `/api/v1/ext/*` REST APIs, Rich `block_defs`, Custom `field_types`, Zero-JS Schema UI + Sandboxed `<iframe sandbox="allow-scripts">` Nonce Bridge, Dashboard Widgets, Cron Scheduler, Fail-Open Shop Shipping & Payment Verify/Refund)**
 - [ ] **Phase E4 — No-Code Visual Page Builder (Header/Footer/Pages/Templates/Widgets), Global Design Tokens, Responsive Controls, Multi-Level Menus, Reusable Patterns, Undo/Redo, Export/Import & Custom CSS**
 - [x] **Phase E5 — Unified Developer CLI Tooling (`ferrous-cms keygen`, `theme|plugin new|dev|validate|pack|sign` with hot reload) & Full Spec/Hooks/Versioning Docs**
-- [ ] **Phase E6 — Standalone External Theme & External Plugin Repositories + End-to-End Acceptance Verification**
+- [x] **Phase E6 — Standalone External Theme ([`ferrous-theme-nordic`](https://github.com/Ferrous-panel/ferrous-theme-nordic)) & External WASM Plugin ([`ferrous-plugin-vietship`](https://github.com/Ferrous-panel/ferrous-plugin-vietship)) + Live Signed External-Install E2E Acceptance Verification (Without Rebuilding CMS)**
 
 ### Verified Quality & Lighthouse Scores (Chrome + Lighthouse 13.8.0)
 

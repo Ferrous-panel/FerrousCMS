@@ -19,7 +19,7 @@ Every plugin compiles to `wasm32-unknown-unknown` (`crate-type = ["cdylib"]`) wi
 ```json
 // Host -> Guest (PluginInvokeRequest)
 {
-  "kind": "hook | route | api | block | field_type | widget | admin_page | cron",
+  "kind": "hook | payment | shipping | route | api | block | field_type | dashboard_widget | admin_page | cron",
   "name": "<hook_name | route_path | block_key | field_key:validate | widget_key | page_slug | cron_name>",
   "payload": {},
   "settings": {},
@@ -61,7 +61,7 @@ Every plugin compiles to `wasm32-unknown-unknown` (`crate-type = ["cdylib"]`) wi
 | Hook Name | Trigger Point | Input `payload` | Expected Output `payload` | Security Enforcement |
 | :--- | :--- | :--- | :--- | :--- |
 | `filter:seo.meta` | Public SSR `<head>` | `SeoMetaPayload { title, description, canonicalUrl, ogImage, robots, extraMeta, jsonLd }` | Modified `SeoMetaPayload` | Auto-escaped by MiniJinja; `jsonLd` serialized via `serde_json`. |
-| `filter:content.render` | Public entry SSR after block rendering | `{ entryId, slug, contentTypeSlug, locale, html }` | `{ html: "<p>...</p>" }` | Output HTML is **always** re-sanitized via `ammonia::clean`. |
+| `filter:content.render` | Public entry SSR after block rendering | `ContentRenderFilterPayload { entryId, contentType, slug, html }` | `ContentRenderFilterPayload` | Output HTML is **always** re-sanitized via `ammonia::clean`. |
 | `filter:entry.before_save` | Create & update content entry | `{ mode, contentTypeSlug, slug, locale, title, excerpt, fields, status }` | `{ excerpt?, fields? }` or `ok: false` to reject save | Rejected with HTTP `400` if `ok: false`. |
 | `filter:menu.items` | Header & footer menu render | `{ location, locale, items: MenuItem[] }` | `{ items: MenuItem[] }` | Re-validated through `validate_menu_items` (blocks `javascript:` / XSS URLs). |
 
@@ -79,27 +79,27 @@ Every plugin compiles to `wasm32-unknown-unknown` (`crate-type = ["cdylib"]`) wi
 | `action:media.uploaded` | Media file processed & stored | `{ id, filename, mimeType, sizeBytes, url }` |
 | `action:theme.activated` | Active theme switched | `{ slug, previousSlug, name }` |
 
-### 2.3 Shop Payment & Shipping Hooks (`kind = "hook"`)
+### 2.3 Shop Payment (`kind = "payment"`) & Shipping (`kind = "shipping"`) Hooks
 
-| Hook Name | Trigger Point | Input `payload` | Expected Output `payload` | Fault Policy |
+| Hook Name (`kind`) | Trigger Point | Input `payload` | Expected Output `payload` | Fault Policy |
 | :--- | :--- | :--- | :--- | :--- |
-| `payment:charge` | Public Shop checkout (`paymentMethod = "plugin:<slug>"`) | `PaymentChargeRequest { orderNumber, amount, currency, customerEmail, returnUrl }` | `PaymentChargeResponse { approved, transactionId, status, redirectUrl, message }` | **Fail-open for core methods**: COD & VietQR always available. Declined/trapping plugin restores stock & single-use coupon and leaves cart intact. |
-| `payment:verify` | Admin `POST /api/v1/shop/orders/{id}/verify-payment` | `PaymentVerifyRequest { orderNumber, transactionId, amount, currency }` | `PaymentVerifyResponse { verified, paymentStatus, transactionId, message }` | Updates `orders.payment_status` to `paid` when verified. |
-| `payment:refund` | Admin `POST /api/v1/shop/orders/{id}/refund` | `PaymentRefundRequest { orderNumber, transactionId, amount, currency, reason }` | `PaymentRefundResponse { refunded, refundId, message }` | Transitions order to `refunded` / `cancelled` when refunded. |
-| `shipping:quote` | `POST /api/v1/public/shop/shipping-quotes` & checkout | `{ province, district, subtotalAmount, totalQuantity, currency }` | `{ options: [{ serviceCode, serviceName, feeAmount, estimatedDays }] }` | **Fail-open**: failing plugin skipped (falls back to built-in Shop shipping fee); increments circuit breaker. `feeAmount` clamped to `>= 0` integer. |
-| `shipping:create_shipment` | Checkout when carrier selected | `{ orderNumber, serviceCode, customerName, customerPhone, address, province, district, subtotalAmount, totalAmount }` | `{ trackingCode, status }` | Stores `shipping_provider`, `shipping_service`, `shipping_tracking_code` on order; failures never roll back a paid order. |
+| `payment:charge` (`payment`) | Public Shop checkout (`paymentMethod = "plugin:<slug>"`) | `PaymentChargeRequest { orderNumber, amount, currency, customerName, customerEmail, customerPhone }` | `PaymentChargeResponse { approved, paymentStatus, reference, message, devOnly }` | **Fail-open for core methods**: COD & VietQR always available. Declined/trapping plugin restores stock & single-use coupon and leaves cart intact. |
+| `payment:verify` (`payment`) | Admin `POST /api/v1/shop/orders/{id}/verify-payment` | `PaymentVerifyRequest { orderNumber, reference, amount, currency }` | `PaymentVerifyResponse { verified, paymentStatus, reference, message }` | Updates `orders.payment_status` to `paid` when verified. |
+| `payment:refund` (`payment`) | Admin `POST /api/v1/shop/orders/{id}/refund` | `PaymentRefundRequest { orderNumber, reference, amount, currency, reason }` | `PaymentRefundResponse { refunded, paymentStatus, refundReference, message }` | Transitions order to `refunded` / `cancelled` when refunded. |
+| `shipping:quote` (`shipping`) | `POST /api/v1/public/shop/shipping-quotes` & checkout | `ShippingQuoteRequest { destinationAddress, province, district, subtotalAmount, currency, itemsCount, weightGrams }` | `ShippingQuoteResponse { quotes: [{ serviceCode, label, feeAmount, estimatedDays }] }` | **Fail-open**: failing plugin skipped (falls back to built-in Shop shipping fee); increments circuit breaker. `feeAmount` clamped to `>= 0` integer. |
+| `shipping:create_shipment` (`shipping`) | Checkout when carrier selected | `ShipmentCreateRequest { orderNumber, serviceCode, recipientName, recipientPhone, destinationAddress, province, codAmount, totalAmount, currency }` | `ShipmentCreateResponse { trackingCode, carrierStatus, labelUrl }` | Stores `shipping_provider`, `shipping_service`, `shipping_tracking_code` on order; failures never roll back a paid order. |
 
 ### 2.4 Structural & UI Extension Points
 
 | Extension Point | `plugin.toml` Key | `PluginInvokeRequest` (`kind` / `name`) | Endpoint / Integration |
 | :--- | :--- | :--- | :--- |
 | **Public Route** | `permissions.routes` | `kind = "route"`, `name = "/ext/<slug>/..."` | `GET`/`POST /ext/{slug}/{*subpath}` (Same-Origin enforced on `POST`; HTML output sanitized via `ammonia`). |
-| **REST API Route** | `[[permissions.api_routes]]` | `kind = "api"`, `name = "/api/v1/ext/<slug>/..."` | `GET|POST|PUT|PATCH|DELETE /api/v1/ext/{slug}/{*subpath}`. Supports `auth = "public"`, `"authenticated"`, or `"permission:<perm>"`. |
+| **REST API Route** | `[[permissions.api_routes]]` | `kind = "api"`, `name = "/api/v1/ext/<slug>/..."` | `GET\|POST\|PUT\|PATCH\|DELETE /api/v1/ext/{slug}/{*subpath}`. Supports `auth = "public"`, `"authenticated"`, or `"permission:<perm>"`. |
 | **Rich Block** | `[[permissions.block_defs]]` | `kind = "block"`, `name = "<block_key>"` | Structured `props_schema` rendered in Block Editor; SSR output `{ html }` sanitized via `ammonia`. |
-| **Custom Field Type** | `[[permissions.field_types]]` | `kind = "field_type"`, `name = "<field_key>:validate"` | Registered as `custom:<slug>:<field_key>` in Content Types; validates/normalizes field value on entry save (`{ valid, normalized?, error? }`). |
+| **Custom Field Type** | `[[permissions.field_types]]` | `kind = "field_type"`, `name = "<field_key>:validate"` | Registered as `custom:<slug>:<field_key>` in Content Types; validates/normalizes field value on entry save (`FieldValidateResponse`). |
 | **Content Types** | `[[permissions.content_types]]` | *(declarative)* | Auto-registered idempotently in `content_types` on plugin approval. |
-| **Dashboard Widget** | `[[permissions.dashboard_widgets]]` | `kind = "widget"`, `name = "<widget_key>"` | Rendered on Admin Dashboard via `GET /api/v1/plugins/widgets`. Kinds: `metric`, `list`, `status`, `bars`. |
-| **Admin Page** | `[[permissions.admin_pages]]` | `kind = "admin_page"`, `name = "<page_slug>"` | Default `ui_mode = "schema"` (Zero-JS declarative JSON). Optional `ui_mode = "sandbox_iframe"` (see Section 3). |
+| **Dashboard Widget** | `[[permissions.dashboard_widgets]]` | `kind = "dashboard_widget"`, `name = "<widget_key>"` | Rendered on Admin Dashboard via `GET /api/v1/plugins/widgets` (`DashboardWidgetPayload`: `metric`, `list`, `status`, `bars`). |
+| **Admin Page** | `[[permissions.admin_pages]]` | `kind = "admin_page"`, `name = "<page_slug>"` | Default `ui_mode = "schema"` (`AdminUiDocument`). Optional `ui_mode = "sandbox_iframe"` (see Section 3). Uses `required_permission`. |
 | **Cron Job** | `[[permissions.cron_jobs]]` | `kind = "cron"`, `name = "<job_name>"` | Interval `60..=86400` seconds. Tracked in `plugin_cron_runs`, run by background scheduler & manual `POST /api/v1/plugins/{slug}/cron/{job}/run`. |
 
 ---
@@ -108,7 +108,7 @@ Every plugin compiles to `wasm32-unknown-unknown` (`crate-type = ["cdylib"]`) wi
 
 ### 3.1 Zero-JS Declarative Schema UI (`ui_mode = "schema"`, Default)
 
-When the Admin opens `/api/v1/plugins/{slug}/admin-pages/{page}` (GET or POST form action), the plugin returns an `AdminUiDocument`:
+When the Admin opens or submits a form on `/api/v1/plugins/{slug}/admin-pages/{page}`, the host invokes the plugin with `kind = "admin_page"`, `name = "<page>"`, and `payload = { "method": "GET"|"POST", "page": "<page>", "actor": "<username>", "data": <request_body> }`. The plugin returns an `AdminUiDocument`:
 
 ```json
 {
