@@ -71,15 +71,17 @@ impl AuthenticatedSession {
     }
 }
 
-async fn resolve_session_parts(
-    parts: &Parts,
+async fn resolve_session_core(
+    method: &Method,
+    uri: &axum::http::Uri,
+    headers: &axum::http::HeaderMap,
+    peer: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
     ctx: &AppContext,
 ) -> Result<PartialSession, ApiError> {
-    let jar = CookieJar::from_headers(&parts.headers);
+    let jar = CookieJar::from_headers(headers);
     let (raw_token, used_cookie) = if let Some(c) = jar.get(SESSION_COOKIE_NAME) {
         (c.value().to_string(), true)
-    } else if let Some(auth_hdr) = parts
-        .headers
+    } else if let Some(auth_hdr) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
@@ -109,26 +111,21 @@ async fn resolve_session_parts(
         })?;
 
     let is_mutation = matches!(
-        parts.method,
+        *method,
         Method::POST | Method::PUT | Method::PATCH | Method::DELETE
     );
     if used_cookie && is_mutation {
-        let peer = parts
-            .extensions
-            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-            .copied();
         if !crate::middleware::verify_same_origin_strict(
             peer,
-            &parts.headers,
-            parts.uri.authority().map(|a| a.as_str()),
+            headers,
+            uri.authority().map(|a| a.as_str()),
             &ctx.config,
         ) {
             return Err(ApiError::from(CoreError::Forbidden(
                 "cross-origin state-changing request rejected".to_string(),
             )));
         }
-        let provided_csrf = parts
-            .headers
+        let provided_csrf = headers
             .get("x-csrf-token")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
@@ -156,6 +153,38 @@ async fn resolve_session_parts(
         session,
         user,
         used_cookie,
+    })
+}
+
+async fn resolve_session_parts(
+    parts: &Parts,
+    ctx: &AppContext,
+) -> Result<PartialSession, ApiError> {
+    let peer = parts
+        .extensions
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .copied();
+    resolve_session_core(&parts.method, &parts.uri, &parts.headers, peer, ctx).await
+}
+
+/// Explicitly authenticates a request (including 2FA, CSRF, and strict Same-Origin on mutations).
+/// Used by routes with dynamic per-endpoint auth rules (such as Plugin REST API endpoints).
+pub async fn authenticate_request(
+    method: &Method,
+    uri: &axum::http::Uri,
+    headers: &axum::http::HeaderMap,
+    peer: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
+    ctx: &AppContext,
+) -> Result<AuthenticatedSession, ApiError> {
+    let partial = resolve_session_core(method, uri, headers, peer, ctx).await?;
+    if partial.user.totp_enabled && !partial.session.totp_verified {
+        return Err(ApiError::from(CoreError::Forbidden(
+            "2FA verification required".to_string(),
+        )));
+    }
+    Ok(AuthenticatedSession {
+        session: partial.session,
+        user: partial.user,
     })
 }
 

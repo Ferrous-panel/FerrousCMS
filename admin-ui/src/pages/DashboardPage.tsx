@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { apiRequest, SystemOverview } from '../api/client';
+import { apiRequest, RenderedDashboardWidget, SystemOverview } from '../api/client';
 import { fmtDateTime, fmtUptime, tr, UiLang } from '../i18n';
 
 interface Props {
@@ -8,6 +8,7 @@ interface Props {
 
 export function DashboardPage({ lang }: Props) {
   const [data, setData] = useState<SystemOverview | null>(null);
+  const [widgets, setWidgets] = useState<RenderedDashboardWidget[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -15,8 +16,15 @@ export function DashboardPage({ lang }: Props) {
     setLoading(true);
     setError('');
     try {
-      const ov = await apiRequest<SystemOverview>('GET', '/api/v1/system/overview');
+      const [ov, wList] = await Promise.all([
+        apiRequest<SystemOverview>('GET', '/api/v1/system/overview'),
+        apiRequest<RenderedDashboardWidget[]>(
+          'GET',
+          `/api/v1/plugins/widgets?lang=${encodeURIComponent(lang)}`,
+        ).catch(() => []),
+      ]);
       setData(ov);
+      setWidgets(wList);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -26,7 +34,7 @@ export function DashboardPage({ lang }: Props) {
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [lang]);
 
   if (loading) {
     return (
@@ -108,6 +116,71 @@ export function DashboardPage({ lang }: Props) {
           </div>
         ))}
       </div>
+
+      {widgets.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold">
+            {tr(lang, 'Widget từ Plugin WASM', 'WASM Plugin Widgets')}
+          </h2>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {widgets.map((w) => {
+              const title = lang === 'en' ? w.titleEn || w.key : w.titleVi || w.key;
+              const colSpan = w.size === 'lg' ? 'sm:col-span-2 lg:col-span-3' : '';
+              return (
+                <div
+                  key={`${w.pluginSlug}:${w.key}`}
+                  className={`rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2 ${colSpan}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold">{title}</div>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                      {w.pluginSlug}
+                    </span>
+                  </div>
+                  {!w.ok || !w.payload ? (
+                    <div className="text-xs text-red-600 dark:text-red-400">
+                      {w.error || tr(lang, 'Lỗi tải widget', 'Widget failed to render')}
+                    </div>
+                  ) : w.payload.kind === 'metric' || w.payload.kind === 'status' ? (
+                    <div>
+                      <div className="text-2xl font-bold font-mono text-orange-600 dark:text-orange-400">
+                        {w.payload.value}
+                      </div>
+                      {w.payload.subtitle && (
+                        <div className="text-xs text-slate-500 mt-0.5">{w.payload.subtitle}</div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {w.payload.subtitle && (
+                        <div className="text-xs text-slate-500">{w.payload.subtitle}</div>
+                      )}
+                      {w.payload.items.map((it, i) => (
+                        <div key={i} className="space-y-1 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-600 dark:text-slate-300 truncate">
+                              {it.label}
+                            </span>
+                            <span className="font-mono font-semibold shrink-0">{it.value}</span>
+                          </div>
+                          {typeof it.percent === 'number' && (
+                            <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className="h-full bg-orange-600 rounded-full"
+                                style={{ width: `${Math.max(0, Math.min(100, it.percent))}%` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <div className="grid lg:grid-cols-2 gap-6">
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">

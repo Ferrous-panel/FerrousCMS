@@ -11,8 +11,8 @@ use ferrous_cms_extension_spec::{
     DependencySpec, ExtensionKind, SpecError,
 };
 use ferrous_cms_plugin_sdk::{
-    PluginInvokeRequest, PluginInvokeResponse, PluginKvWrite, PluginLimits, PluginManifest,
-    PluginPermissions, PLUGIN_API_VERSION,
+    PluginHttpRequest, PluginHttpResponse, PluginInvokeRequest, PluginInvokeResponse,
+    PluginKvWrite, PluginLimits, PluginManifest, PluginPermissions, PLUGIN_API_VERSION,
 };
 use rust_embed::Embed;
 use serde::Serialize;
@@ -696,6 +696,93 @@ pub fn extract_and_validate_plugin_zip(
     inspect_plugin_zip(runtime, zip_bytes, env!("CARGO_PKG_VERSION"), &[])
 }
 
+/// Outbound HTTP executor injected by the CMS host (SSRF-guarded, DNS-pinned, HTTPS-only).
+pub trait PluginHttpExecutor: Send + Sync {
+    fn execute(
+        &self,
+        req: &PluginHttpRequest,
+        allowlist: &[String],
+    ) -> Result<PluginHttpResponse, String>;
+}
+
+pub const MAX_PLUGIN_HTTP_CALLS_PER_INVOKE: usize = 3;
+pub const MAX_PLUGIN_HTTP_REQ_BODY_BYTES: usize = 64 * 1024;
+pub const MAX_PLUGIN_HTTP_RESP_BODY_BYTES: usize = 256 * 1024;
+pub const PLUGIN_HTTP_TIMEOUT_SECS: u64 = 5;
+
+/// Strictly validates a guest plugin outbound HTTP request BEFORE any network or DNS operation:
+/// - HTTPS only (`https://`)
+/// - No embedded URL credentials
+/// - Exact case-insensitive host match against the approved `http_outbound` allowlist (NO wildcards)
+/// - Blocks localhost, `.local`, `.internal`, and raw IP literals
+/// - Enforces allowed methods (`GET|POST|PUT|PATCH|DELETE|HEAD`), body <= 64 KiB, headers <= 16,
+///   and strips/rejects hop-by-hop or host-spoofing headers.
+pub fn validate_plugin_http_request(
+    req: &PluginHttpRequest,
+    allowlist: &[String],
+) -> Result<url::Url, String> {
+    if allowlist.is_empty() {
+        return Err("plugin has no approved http_outbound hosts".to_string());
+    }
+    let method = req.method.trim().to_ascii_uppercase();
+    if !matches!(
+        method.as_str(),
+        "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD"
+    ) {
+        return Err(format!("unsupported outbound HTTP method '{method}'"));
+    }
+    if req.body.len() > MAX_PLUGIN_HTTP_REQ_BODY_BYTES {
+        return Err("outbound HTTP request body exceeds 64 KiB limit".to_string());
+    }
+    if req.headers.len() > 16 {
+        return Err("outbound HTTP request may include at most 16 headers".to_string());
+    }
+    for (k, v) in &req.headers {
+        let low = k.trim().to_ascii_lowercase();
+        if low.is_empty()
+            || low.len() > 64
+            || v.len() > 2048
+            || matches!(
+                low.as_str(),
+                "host"
+                    | "content-length"
+                    | "transfer-encoding"
+                    | "connection"
+                    | "proxy-authorization"
+            )
+            || k.chars().any(char::is_control)
+            || v.chars().any(char::is_control)
+        {
+            return Err(format!("forbidden or invalid outbound HTTP header '{k}'"));
+        }
+    }
+    let parsed =
+        url::Url::parse(req.url.trim()).map_err(|_| "invalid outbound HTTP URL".to_string())?;
+    if parsed.scheme() != "https" {
+        return Err("plugin http_outbound strictly requires https://".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("outbound HTTP URL must not embed credentials".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "outbound HTTP URL missing host".to_string())?
+        .trim()
+        .to_ascii_lowercase();
+    if !is_allowed_outbound_host(&host) {
+        return Err(format!("disallowed outbound host '{host}' (SSRF guard)"));
+    }
+    let exact_match = allowlist
+        .iter()
+        .any(|h| h.trim().eq_ignore_ascii_case(&host));
+    if !exact_match {
+        return Err(format!(
+            "outbound host '{host}' is not in approved http_outbound allowlist"
+        ));
+    }
+    Ok(parsed)
+}
+
 /// Execution result returned by the Wasmtime sandbox (including staged KV writes).
 #[derive(Debug, Clone)]
 pub struct PluginExecutionOutput {
@@ -711,6 +798,8 @@ struct SandboxState {
     kv_snapshot: BTreeMap<String, Value>,
     staged_kv_writes: Vec<PluginKvWrite>,
     fs_root: Option<PathBuf>,
+    http_executor: Option<Arc<dyn PluginHttpExecutor>>,
+    http_count: usize,
     log_count: usize,
 }
 
@@ -820,6 +909,30 @@ impl PluginRuntime {
         fs_root: Option<PathBuf>,
         request: &PluginInvokeRequest,
     ) -> Result<PluginExecutionOutput, PluginHostError> {
+        self.execute_blocking_with_http(
+            slug,
+            wasm_bytes,
+            limits,
+            approved,
+            kv_snapshot,
+            fs_root,
+            None,
+            request,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_blocking_with_http(
+        &self,
+        slug: &str,
+        wasm_bytes: &[u8],
+        limits: &PluginLimits,
+        approved: &PluginPermissions,
+        kv_snapshot: BTreeMap<String, Value>,
+        fs_root: Option<PathBuf>,
+        http_executor: Option<Arc<dyn PluginHttpExecutor>>,
+        request: &PluginInvokeRequest,
+    ) -> Result<PluginExecutionOutput, PluginHostError> {
         let module = self.get_or_compile_module(wasm_bytes)?;
 
         let max_mem_bytes = usize::try_from(limits.max_memory_mb)
@@ -841,6 +954,8 @@ impl PluginRuntime {
             kv_snapshot,
             staged_kv_writes: Vec::new(),
             fs_root,
+            http_executor,
+            http_count: 0,
             log_count: 0,
         };
 
@@ -852,9 +967,16 @@ impl PluginRuntime {
             .set_fuel(fuel_budget)
             .map_err(|e| PluginHostError::ExecutionFailed(e.to_string()))?;
 
+        // When outbound HTTP is explicitly approved, allow up to 6s wall-clock to accommodate
+        // bounded HTTPS requests (each capped at 5s), otherwise clamp tightly at 2s.
+        let max_wall_ms = if approved.http_outbound.is_empty() {
+            2_000
+        } else {
+            6_000
+        };
         let deadline_ticks = limits
             .max_execution_ms
-            .clamp(10, 2_000)
+            .clamp(10, max_wall_ms)
             .div_ceil(EPOCH_TICK_MS)
             .max(1);
         store.set_epoch_deadline(deadline_ticks);
@@ -1229,6 +1351,82 @@ fn register_host_imports(linker: &mut Linker<SandboxState>) -> Result<(), Plugin
         )
         .map_err(|e| PluginHostError::CompileFailed(e.to_string()))?;
 
+    // 6. ferrous_host::http_request(req_ptr, req_len, out_ptr, out_cap) -> i32
+    //    Input JSON: `PluginHttpRequest { method, url, headers, body }`
+    //    Output JSON: `PluginHttpResponse { status, body }`
+    //    Returns: -1 permission/SSRF denied, -2 network/upstream failure, -3 malformed request/memory,
+    //             -4 rate/size/buffer limit exceeded, >=0 bytes written to `out_ptr`.
+    linker
+        .func_wrap(
+            "ferrous_host",
+            "http_request",
+            |mut caller: Caller<'_, SandboxState>,
+             req_ptr: i32,
+             req_len: i32,
+             out_ptr: i32,
+             out_cap: i32|
+             -> i32 {
+                if caller.data().approved.http_outbound.is_empty() {
+                    return -1;
+                }
+                if caller.data().http_count >= MAX_PLUGIN_HTTP_CALLS_PER_INVOKE {
+                    return -4;
+                }
+                let Some(executor) = caller.data().http_executor.clone() else {
+                    return -1;
+                };
+                let Some(raw_req) = read_guest_string(
+                    &mut caller,
+                    req_ptr,
+                    req_len,
+                    MAX_PLUGIN_HTTP_REQ_BODY_BYTES.saturating_add(8192),
+                ) else {
+                    return -3;
+                };
+                let Ok(parsed_req) = serde_json::from_str::<PluginHttpRequest>(&raw_req) else {
+                    return -3;
+                };
+                let allowlist = caller.data().approved.http_outbound.clone();
+                if let Err(reason) = validate_plugin_http_request(&parsed_req, &allowlist) {
+                    tracing::warn!(
+                        plugin = %caller.data().slug,
+                        reason = %reason,
+                        "blocked disallowed plugin outbound HTTP request"
+                    );
+                    return -1;
+                }
+                caller.data_mut().http_count = caller.data().http_count.saturating_add(1);
+                let resp = match executor.execute(&parsed_req, &allowlist) {
+                    Ok(r) => r,
+                    Err(err) => {
+                        tracing::warn!(
+                            plugin = %caller.data().slug,
+                            error = %err,
+                            "plugin outbound HTTP request failed"
+                        );
+                        if err.contains("SSRF")
+                            || err.contains("allowlist")
+                            || err.contains("https://")
+                        {
+                            return -1;
+                        }
+                        if err.contains("limit") || err.contains("256 KiB") {
+                            return -4;
+                        }
+                        return -2;
+                    }
+                };
+                if resp.body.len() > MAX_PLUGIN_HTTP_RESP_BODY_BYTES {
+                    return -4;
+                }
+                let Ok(encoded) = serde_json::to_vec(&resp) else {
+                    return -3;
+                };
+                write_guest_bytes(&mut caller, out_ptr, out_cap, &encoded)
+            },
+        )
+        .map_err(|e| PluginHostError::CompileFailed(e.to_string()))?;
+
     Ok(())
 }
 
@@ -1505,6 +1703,142 @@ description = "Refresh cached metadata"
         ])?;
         assert!(inspect_plugin_zip(&rt, &tampered_zip, "0.1.0", &trusted).is_err());
 
+        Ok(())
+    }
+
+    #[test]
+    fn http_outbound_enforces_https_exact_allowlist_ssrf_and_call_cap(
+    ) -> Result<(), PluginHostError> {
+        struct MockHttpExecutor;
+        impl PluginHttpExecutor for MockHttpExecutor {
+            fn execute(
+                &self,
+                req: &PluginHttpRequest,
+                _allowlist: &[String],
+            ) -> Result<PluginHttpResponse, String> {
+                Ok(PluginHttpResponse {
+                    status: 200,
+                    body: format!("ok:{}", req.url),
+                })
+            }
+        }
+
+        let allow = vec!["api.carrier.example".to_string()];
+        // 1. Validate URL policy directly
+        assert!(validate_plugin_http_request(
+            &PluginHttpRequest {
+                method: "GET".to_string(),
+                url: "https://api.carrier.example/v1/rates".to_string(),
+                headers: BTreeMap::new(),
+                body: String::new(),
+            },
+            &allow
+        )
+        .is_ok());
+        // Reject HTTP downgrade
+        assert!(validate_plugin_http_request(
+            &PluginHttpRequest {
+                method: "GET".to_string(),
+                url: "http://api.carrier.example/v1/rates".to_string(),
+                headers: BTreeMap::new(),
+                body: String::new(),
+            },
+            &allow
+        )
+        .is_err());
+        // Reject subdomain wildcard bypass (must be exact match)
+        assert!(validate_plugin_http_request(
+            &PluginHttpRequest {
+                method: "GET".to_string(),
+                url: "https://evil.api.carrier.example/v1/rates".to_string(),
+                headers: BTreeMap::new(),
+                body: String::new(),
+            },
+            &allow
+        )
+        .is_err());
+        // Reject raw IP / metadata / localhost
+        assert!(validate_plugin_http_request(
+            &PluginHttpRequest {
+                method: "GET".to_string(),
+                url: "https://169.254.169.254/latest/meta-data".to_string(),
+                headers: BTreeMap::new(),
+                body: String::new(),
+            },
+            &allow
+        )
+        .is_err());
+
+        // 2. Real Wasmtime guest invoking `ferrous_host::http_request` 4 times:
+        //    first 3 succeed (>=0 bytes), 4th returns -4 (rate cap), and unallowlisted returns -1.
+        let ok_req = r#"{"method":"GET","url":"https://api.carrier.example/v1/rates"}"#;
+        let bad_req = r#"{"method":"GET","url":"https://evil.example/steal"}"#;
+        let ok_esc = ok_req.replace('"', "\\\"");
+        let bad_esc = bad_req.replace('"', "\\\"");
+        let resp_json = r#"{"ok":true,"payload":{"tested":true}}"#;
+        let resp_esc = resp_json.replace('"', "\\\"");
+        let packed_ret: i64 =
+            i64::try_from((16384_u64 << 32) | u64::try_from(resp_json.len()).unwrap_or(0))
+                .unwrap_or(0);
+
+        let wat = format!(
+            r#"
+            (module
+              (import "ferrous_host" "http_request" (func $http (param i32 i32 i32 i32) (result i32)))
+              (memory (export "memory") 1)
+              (data (i32.const 1024) "{ok_esc}")
+              (data (i32.const 2048) "{bad_esc}")
+              (data (i32.const 16384) "{resp_esc}")
+              (func (export "fcms_alloc") (param i32) (result i32) i32.const 8192)
+              (func (export "fcms_invoke") (param i32 i32) (result i64)
+                (local $r1 i32)
+                (local $r2 i32)
+                (local $r3 i32)
+                (local $r4 i32)
+                (local $rbad i32)
+                ;; Disallowed host MUST return -1
+                (local.set $rbad (call $http (i32.const 2048) (i32.const {bad_len}) (i32.const 4096) (i32.const 1024)))
+                (if (i32.ne (local.get $rbad) (i32.const -1)) (then unreachable))
+                ;; Calls 1..3 MUST succeed (> 0 bytes)
+                (local.set $r1 (call $http (i32.const 1024) (i32.const {ok_len}) (i32.const 4096) (i32.const 1024)))
+                (if (i32.le_s (local.get $r1) (i32.const 0)) (then unreachable))
+                (local.set $r2 (call $http (i32.const 1024) (i32.const {ok_len}) (i32.const 4096) (i32.const 1024)))
+                (if (i32.le_s (local.get $r2) (i32.const 0)) (then unreachable))
+                (local.set $r3 (call $http (i32.const 1024) (i32.const {ok_len}) (i32.const 4096) (i32.const 1024)))
+                (if (i32.le_s (local.get $r3) (i32.const 0)) (then unreachable))
+                ;; Call 4 MUST hit cap and return -4
+                (local.set $r4 (call $http (i32.const 1024) (i32.const {ok_len}) (i32.const 4096) (i32.const 1024)))
+                (if (i32.ne (local.get $r4) (i32.const -4)) (then unreachable))
+                (i64.const {packed_ret})
+              )
+            )
+            "#,
+            bad_len = bad_req.len(),
+            ok_len = ok_req.len(),
+        );
+        let rt = PluginRuntime::new()?;
+        let approved = PluginPermissions {
+            http_outbound: allow,
+            ..Default::default()
+        };
+        let req = PluginInvokeRequest {
+            kind: "shipping".to_string(),
+            name: "shipping:quote".to_string(),
+            payload: json!({}),
+            settings: json!({}),
+            context: PluginSiteContext::default(),
+        };
+        let out = rt.execute_blocking_with_http(
+            "test-http",
+            wat.as_bytes(),
+            &PluginLimits::default(),
+            &approved,
+            BTreeMap::new(),
+            None,
+            Some(Arc::new(MockHttpExecutor)),
+            &req,
+        )?;
+        assert!(out.response.ok);
         Ok(())
     }
 }

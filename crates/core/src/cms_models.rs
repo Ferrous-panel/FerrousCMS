@@ -88,8 +88,7 @@ pub fn validate_field_key(raw: &str) -> Result<String, CoreError> {
 // Dynamic Content Types
 // ============================================================================
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldType {
     Text,
     Textarea,
@@ -99,6 +98,77 @@ pub enum FieldType {
     Date,
     Media,
     Relation,
+    /// Plugin-contributed field type formatted as `custom:<plugin_slug>:<field_key>`.
+    Custom(String),
+}
+
+impl FieldType {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Text => "text",
+            Self::Textarea => "textarea",
+            Self::Number => "number",
+            Self::Boolean => "boolean",
+            Self::Select => "select",
+            Self::Date => "date",
+            Self::Media => "media",
+            Self::Relation => "relation",
+            Self::Custom(s) => s.as_str(),
+        }
+    }
+
+    /// Parses `"custom:<plugin_slug>:<field_key>"` into `(plugin_slug, field_key)` if valid.
+    pub fn parse_custom_spec(&self) -> Option<(&str, &str)> {
+        let Self::Custom(raw) = self else {
+            return None;
+        };
+        let rest = raw.strip_prefix("custom:")?;
+        let (slug, key) = rest.split_once(':')?;
+        let ok_part = |p: &str| {
+            !p.is_empty()
+                && p.len() <= 64
+                && p.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_'))
+        };
+        if ok_part(slug) && ok_part(key) {
+            Some((slug, key))
+        } else {
+            None
+        }
+    }
+}
+
+impl Serialize for FieldType {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for FieldType {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        let clean = raw.trim().to_ascii_lowercase();
+        match clean.as_str() {
+            "text" => Ok(Self::Text),
+            "textarea" => Ok(Self::Textarea),
+            "number" => Ok(Self::Number),
+            "boolean" => Ok(Self::Boolean),
+            "select" => Ok(Self::Select),
+            "date" => Ok(Self::Date),
+            "media" => Ok(Self::Media),
+            "relation" => Ok(Self::Relation),
+            other if other.starts_with("custom:") => Ok(Self::Custom(other.to_string())),
+            other => Err(serde::de::Error::custom(format!(
+                "unsupported fieldType '{other}'"
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +230,13 @@ pub fn validate_field_schemas(fields: &[FieldSchema]) -> Result<Vec<FieldSchema>
         if f.field_type == FieldType::Select && f.options.is_empty() {
             return Err(CoreError::Validation(format!(
                 "select field '{key}' must specify at least one option"
+            )));
+        }
+        if matches!(f.field_type, FieldType::Custom(_))
+            && f.field_type.parse_custom_spec().is_none()
+        {
+            return Err(CoreError::Validation(format!(
+                "custom field '{key}' must use format 'custom:<plugin_slug>:<field_key>'"
             )));
         }
         let target = match &f.target_content_type {
@@ -253,6 +330,17 @@ pub fn validate_entry_fields_against_schema(
                 if !(v.is_string() || v.is_array()) {
                     return Err(CoreError::Validation(format!(
                         "relation field '{}' must be an entry ID or array of IDs",
+                        def.key
+                    )));
+                }
+            }
+            FieldType::Custom(_) => {
+                // Plugin-contributed custom field values may be string, number, boolean, or structured JSON
+                // (bounded to 16 KiB per field); active plugins further validate via `field_type` hook.
+                let encoded_len = serde_json::to_vec(v).map(|b| b.len()).unwrap_or(0);
+                if encoded_len > 16 * 1024 {
+                    return Err(CoreError::Validation(format!(
+                        "custom field '{}' exceeds 16 KiB size limit",
                         def.key
                     )));
                 }

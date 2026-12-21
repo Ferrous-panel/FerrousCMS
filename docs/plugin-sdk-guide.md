@@ -59,18 +59,24 @@ default_value = "Default"
 
 ---
 
-## 3. Supported Hooks & Extension Points
+## 3. Supported Hooks & Extension Points (Phase E3)
 
 | Capability | Identifier | Behavior |
 |---|---|---|
 | **Filter Hook** | `filter:seo.meta` | Receives `SeoMetaPayload`, returns enriched `title`, `description`, `robots`, `extraMeta`, `jsonLd` for SSR `<head>`. |
-| **Filter Hook** | `filter:content.render` | Optional content filter hook. |
-| **Action Hook** | `action:entry.published` | Fired whenever an entry is published. |
-| **Action Hook** | `action:contact.submitted` | Fired when a genuine visitor submits a Contact form lead. |
-| **Action Hook** | `action:order.created` | Fired after a Shop checkout completes. |
-| **Payment Hook** | `payment:charge` | Enables `paymentMethod = "plugin:<slug>"` in Shop checkout (`PaymentChargeRequest` → `PaymentChargeResponse`). Declined/trapping charges automatically cancel & restore variant stock. |
+| **Filter Hook** | `filter:content.render` | Transforms entry HTML blocks on SSR; output is ALWAYS re-sanitized via `ammonia`. |
+| **Filter Hook** | `filter:entry.before_save` | Inspects/augments `excerpt` & `fields` before DB write or rejects invalid content with `ok: false`. |
+| **Filter Hook** | `filter:menu.items` | Filters header/footer navigation menu items (re-validated via `validate_menu_items`). |
+| **Action Hooks** | `action:entry.created`, `action:entry.updated`, `action:entry.published`, `action:entry.deleted`, `action:contact.submitted`, `action:order.created`, `action:order.status_changed`, `action:media.uploaded`, `action:theme.activated` | Non-blocking lifecycle notifications executed in Wasmtime sandbox. |
+| **Payment Hooks** | `payment:charge`, `payment:verify`, `payment:refund` | Enables `paymentMethod = "plugin:<slug>"` in Shop checkout + Admin verify/refund actions. Declined/trapping charges restore stock & single-use coupon and keep customer cart intact; core COD/VietQR always remain available (fail-open). |
+| **Shipping Hooks** | `shipping:quote`, `shipping:create_shipment` | Contributes live carrier rates (`POST /api/v1/public/shop/shipping-quotes`) and creates carrier tracking numbers at checkout (`orders.shipping_provider`, `shipping_service`, `shipping_tracking_code`). **Fail-open**: failing shipping plugins are skipped and fall back to Shop built-in fee while incrementing the 5-fault circuit breaker. |
 | **Public Route** | `/ext/<slug>/<subpath>` | Handles `GET`/`POST` (same-origin enforced on `POST`). |
-| **Custom Block** | `plugin_block` | Picked in Admin Block Editor; rendered via Wasmtime + `ammonia` on SSR. |
+| **Plugin REST API** | `permissions.api_routes` → `/api/v1/ext/<slug>/<subpath>` | Supports `GET`/`POST`/`PUT`/`PATCH`/`DELETE` with per-route `auth`: `public` (Same-Origin + rate-limit on mutations), `authenticated` (session + 2FA + CSRF), or `permission:<perm>`. |
+| **Rich Blocks** | `permissions.block_defs` | Declares `props_schema` rendered as structured forms in Block Editor; rendered via Wasmtime + `ammonia` on SSR. |
+| **Custom Field Types** | `permissions.field_types` → `custom:<slug>:<key>` | Selectable in Content Types designer; validated/normalized on entry save via `kind = "field_type"`, `name = "<key>:validate"`. |
+| **Admin Pages** | `permissions.admin_pages` | Default `ui_mode = "schema"` (Zero-JS declarative `AdminUiDocument` rendered by React: `stats`, `table`, `alert`, `keyValue`, `form`). Optional `ui_mode = "sandbox_iframe"` requires approved `admin_iframe = true`, serves `admin_ui/*` with `connect-src 'none'`, renders `<iframe sandbox="allow-scripts">` (**no** `allow-same-origin`), and bridges ONLY `/api/v1/ext/<slug>/*` via a crypto-nonce `postMessage` channel. |
+| **Dashboard Widgets** | `permissions.dashboard_widgets` | Declarative `metric`, `list`, `status`, `bars` cards rendered on Admin Dashboard (`GET /api/v1/plugins/widgets`). |
+| **Cron Scheduler** | `permissions.cron_jobs` | Scheduled 60s..86400s jobs tracked in `plugin_cron_runs`, executed by the background scheduler + manual Admin trigger (`POST /api/v1/plugins/{slug}/cron/{job}/run`). |
 | **Content Types** | `permissions.content_types` | Auto-registered idempotently in `content_types` upon approval. |
 
 ---
@@ -83,11 +89,12 @@ A WASM plugin exports:
 - `fcms_invoke(req_ptr: i32, req_len: i32) -> i64`: reads JSON `PluginInvokeRequest`, returns packed `(res_ptr << 32) | res_len` pointing to JSON `PluginInvokeResponse`.
 
 Available host imports in module `"ferrous_host"`:
-- `log(level: i32, ptr: i32, len: i32)`
+- `log(level: i32, ptr: i32, len: i32)` (capped at 32 calls/invoke)
 - `kv_get(key_ptr, key_len, out_ptr, out_cap) -> i32` (requires approved `kv_storage`)
-- `kv_set(key_ptr, key_len, val_ptr, val_len) -> i32` (requires approved `kv_storage`)
+- `kv_set(key_ptr, key_len, val_ptr, val_len) -> i32` (requires approved `kv_storage`, max 64 writes/invoke)
 - `fs_read(path_ptr, path_len, out_ptr, out_cap) -> i32` (requires approved `fs_data`, chrooted to `<data_dir>/plugin_data/<slug>/`)
-- `fs_write(path_ptr, path_len, data_ptr, data_len) -> i32` (requires approved `fs_data`)
+- `fs_write(path_ptr, path_len, data_ptr, data_len) -> i32` (requires approved `fs_data`, max 64 files / 16 MiB total quota)
+- `http_request(req_ptr, req_len, out_ptr, out_cap) -> i32` (requires exact host in approved `http_outbound`; **HTTPS-only**, DNS-pinned anti-SSRF blocking private/loopback/CGNAT/link-local/metadata/NAT64/6to4/Teredo IPs, no redirects outside allowlist, timeout `<= 5s`, response `<= 256 KiB`, max **3 calls/invoke**; returns `-1` denied/SSRF, `-2` upstream error, `-3` bad request, `-4` cap/buffer exceeded, or `>= 0` bytes of JSON `PluginHttpResponse`).
 
 ---
 

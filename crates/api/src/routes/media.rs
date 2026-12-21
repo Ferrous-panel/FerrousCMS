@@ -173,6 +173,18 @@ pub async fn upload_media(
         "media.uploaded",
         json!({ "id": item.id, "url": item.url, "mimeType": item.mime_type }),
     );
+    ctx.run_plugin_action_hooks(
+        "action:media.uploaded",
+        json!({
+            "id": item.id,
+            "filename": item.filename,
+            "url": item.url,
+            "mimeType": item.mime_type,
+            "sizeBytes": item.size_bytes
+        }),
+        "vi",
+    )
+    .await;
 
     Ok((StatusCode::CREATED, Json(item)))
 }

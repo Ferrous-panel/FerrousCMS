@@ -686,7 +686,112 @@ pub async fn get_openapi_json() -> Json<Value> {
         &[(
             "get",
             "Plugins",
-            "List active plugin custom blocks and Shop payment gateways",
+            "List active plugin blocks, payment gateways, shipping providers, custom fields, admin pages, and dashboard widgets",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/widgets",
+        &[(
+            "get",
+            "Plugins",
+            "Fetch live rendered declarative dashboard widgets from active plugins",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/cron-runs",
+        &[(
+            "get",
+            "Plugins",
+            "List scheduled plugin cron job run statuses and history",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/{slug}/cron/{job_name}/run",
+        &[(
+            "post",
+            "Plugins",
+            "Manually execute an approved plugin cron job inside Wasmtime sandbox",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/{slug}/admin-pages/{page_slug}",
+        &[
+            (
+                "get",
+                "Plugins",
+                "Load a plugin declarative Schema UI admin page or sandbox iframe descriptor",
+            ),
+            (
+                "post",
+                "Plugins",
+                "Submit an action to a plugin declarative Schema UI admin page",
+            ),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/plugins/{slug}/iframe/{asset}",
+        &[(
+            "get",
+            "Plugins",
+            "Serve strict-CSP sandboxed iframe asset from a plugin's admin_ui/ folder",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/ext/{slug}/{subpath}",
+        &[
+            (
+                "get",
+                "Plugins",
+                "Invoke approved plugin REST API endpoint (GET)",
+            ),
+            (
+                "post",
+                "Plugins",
+                "Invoke approved plugin REST API endpoint (POST)",
+            ),
+            (
+                "put",
+                "Plugins",
+                "Invoke approved plugin REST API endpoint (PUT)",
+            ),
+            (
+                "delete",
+                "Plugins",
+                "Invoke approved plugin REST API endpoint (DELETE)",
+            ),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/public/shop/shipping-quotes",
+        &[(
+            "post",
+            "Shop",
+            "Calculate server-side shipping quotes across built-in and active shipping plugins (fail-open)",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/shop/orders/{id}/payment-verify",
+        &[(
+            "post",
+            "Shop",
+            "Verify a plugin-paid order via the gateway's payment:verify hook",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/shop/orders/{id}/payment-refund",
+        &[(
+            "post",
+            "Shop",
+            "Refund a plugin-paid order via the gateway's payment:refund hook",
         )],
     );
     add_path(

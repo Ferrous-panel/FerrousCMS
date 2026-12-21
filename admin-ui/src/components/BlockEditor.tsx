@@ -763,72 +763,151 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
               </div>
             )}
 
-            {blk.kind === 'plugin_block' && (
-              <div className="space-y-2">
-                {pluginBlocks.length > 0 ? (
-                  <select
-                    value={
-                      blk.data.pluginSlug && blk.data.blockKind
-                        ? `${String(blk.data.pluginSlug)}:${String(blk.data.blockKind)}`
-                        : ''
-                    }
-                    onChange={(e) => {
-                      const [pSlug, bKind] = e.target.value.split(':');
-                      updateBlockData(idx, {
-                        pluginSlug: pSlug ?? '',
-                        blockKind: bKind ?? '',
-                      });
-                    }}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
-                  >
-                    <option value="">
-                      {tr(lang, '— Chọn Plugin Block đang hoạt động —', '— Select an active Plugin Block —')}
-                    </option>
-                    {pluginBlocks.map((pb) => (
-                      <option
-                        key={`${pb.pluginSlug}:${pb.blockKind}`}
-                        value={`${pb.pluginSlug}:${pb.blockKind}`}
-                      >
-                        {pb.pluginName} ({pb.pluginSlug}:{pb.blockKind})
+            {blk.kind === 'plugin_block' && (() => {
+              const selectedDef = pluginBlocks.find(
+                (pb) =>
+                  pb.pluginSlug === String(blk.data.pluginSlug ?? '') &&
+                  pb.blockKind === String(blk.data.blockKind ?? ''),
+              );
+              const propsSchema = selectedDef?.propsSchema ?? [];
+              return (
+                <div className="space-y-2">
+                  {pluginBlocks.length > 0 ? (
+                    <select
+                      value={
+                        blk.data.pluginSlug && blk.data.blockKind
+                          ? `${String(blk.data.pluginSlug)}:${String(blk.data.blockKind)}`
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const [pSlug, bKind] = e.target.value.split(':');
+                        const nextDef = pluginBlocks.find(
+                          (pb) => pb.pluginSlug === pSlug && pb.blockKind === bKind,
+                        );
+                        const defaults: Record<string, unknown> = {
+                          pluginSlug: pSlug ?? '',
+                          blockKind: bKind ?? '',
+                        };
+                        for (const f of nextDef?.propsSchema ?? []) {
+                          if (blk.data[f.key] === undefined) {
+                            defaults[f.key] =
+                              f.kind === 'boolean' ? f.defaultValue === 'true' : f.defaultValue;
+                          }
+                        }
+                        updateBlockData(idx, defaults);
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
+                    >
+                      <option value="">
+                        {tr(
+                          lang,
+                          '— Chọn Plugin Block đang hoạt động —',
+                          '— Select an active Plugin Block —',
+                        )}
                       </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="grid sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={String(blk.data.pluginSlug ?? '')}
-                      onChange={(e) => updateBlockData(idx, { pluginSlug: e.target.value })}
-                      placeholder="pluginSlug (e.g. ferrous-seo)"
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono"
-                    />
-                    <input
-                      type="text"
-                      value={String(blk.data.blockKind ?? '')}
-                      onChange={(e) => updateBlockData(idx, { blockKind: e.target.value })}
-                      placeholder="blockKind (e.g. seo_summary)"
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono"
-                    />
-                  </div>
-                )}
-                <input
-                  type="text"
-                  value={String(blk.data.note ?? blk.data.prompt ?? '')}
-                  onChange={(e) =>
-                    updateBlockData(idx, { note: e.target.value, prompt: e.target.value })
-                  }
-                  placeholder={tr(lang, 'Nội dung tham số gửi cho plugin block…', 'Optional text payload passed to plugin block…')}
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
-                />
-                <div className="text-[11px] text-slate-500">
-                  {tr(
-                    lang,
-                    'Block này được thực thi trong Wasmtime sandbox khi render SSR và làm sạch HTML qua ammonia.',
-                    'Rendered inside the Wasmtime sandbox during SSR and sanitized with ammonia.',
+                      {pluginBlocks.map((pb) => (
+                        <option
+                          key={`${pb.pluginSlug}:${pb.blockKind}`}
+                          value={`${pb.pluginSlug}:${pb.blockKind}`}
+                        >
+                          {pb.pluginName} — {lang === 'en' ? pb.labelEn || pb.blockKind : pb.labelVi || pb.blockKind} ({pb.pluginSlug}:{pb.blockKind})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="grid sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={String(blk.data.pluginSlug ?? '')}
+                        onChange={(e) => updateBlockData(idx, { pluginSlug: e.target.value })}
+                        placeholder="pluginSlug (e.g. ferrous-seo)"
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono"
+                      />
+                      <input
+                        type="text"
+                        value={String(blk.data.blockKind ?? '')}
+                        onChange={(e) => updateBlockData(idx, { blockKind: e.target.value })}
+                        placeholder="blockKind (e.g. seo_summary)"
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono"
+                      />
+                    </div>
                   )}
+                  {propsSchema.length > 0 ? (
+                    <div className="grid sm:grid-cols-2 gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      {propsSchema.map((f) => {
+                        const fLabel = lang === 'en' ? f.labelEn || f.key : f.labelVi || f.key;
+                        const curVal = blk.data[f.key] ?? f.defaultValue ?? '';
+                        return (
+                          <div key={f.key} className="space-y-1">
+                            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                              {fLabel}
+                            </label>
+                            {f.kind === 'boolean' ? (
+                              <input
+                                type="checkbox"
+                                checked={Boolean(curVal)}
+                                onChange={(e) => updateBlockData(idx, { [f.key]: e.target.checked })}
+                              />
+                            ) : f.kind === 'select' ? (
+                              <select
+                                value={String(curVal)}
+                                onChange={(e) => updateBlockData(idx, { [f.key]: e.target.value })}
+                                className="w-full px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                              >
+                                {f.options.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : f.kind === 'textarea' ? (
+                              <textarea
+                                rows={2}
+                                value={String(curVal)}
+                                onChange={(e) => updateBlockData(idx, { [f.key]: e.target.value })}
+                                className="w-full px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                              />
+                            ) : (
+                              <input
+                                type={f.kind === 'number' ? 'number' : f.kind === 'color' ? 'color' : 'text'}
+                                value={String(curVal)}
+                                onChange={(e) =>
+                                  updateBlockData(idx, {
+                                    [f.key]: f.kind === 'number' ? Number(e.target.value) : e.target.value,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <input
+                      type="text"
+                      value={String(blk.data.note ?? blk.data.prompt ?? '')}
+                      onChange={(e) =>
+                        updateBlockData(idx, { note: e.target.value, prompt: e.target.value })
+                      }
+                      placeholder={tr(
+                        lang,
+                        'Nội dung tham số gửi cho plugin block…',
+                        'Optional text payload passed to plugin block…',
+                      )}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs"
+                    />
+                  )}
+                  <div className="text-[11px] text-slate-500">
+                    {tr(
+                      lang,
+                      'Block này được thực thi trong Wasmtime sandbox khi render SSR và làm sạch HTML qua ammonia.',
+                      'Rendered inside the Wasmtime sandbox during SSR and sanitized with ammonia.',
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {blk.kind === 'html' && (
               <div className="space-y-1.5">

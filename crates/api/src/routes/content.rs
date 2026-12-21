@@ -447,6 +447,62 @@ pub async fn get_entry(
     Ok(Json(entry))
 }
 
+async fn apply_plugin_entry_hooks_before_save(
+    ctx: &AppContext,
+    content_type_id: &str,
+    locale: &str,
+    slug: &str,
+    title: &str,
+    excerpt: String,
+    mut fields: Value,
+) -> Result<(String, Value), ApiError> {
+    // 1. Validate any plugin-contributed custom fields (`custom:<plugin_slug>:<field_key>`)
+    if let Some(ct) = ctx.db.get_content_type(content_type_id).await? {
+        if let Some(obj) = fields.as_object_mut() {
+            for def in &ct.schema {
+                if let Some((pslug, fkey)) = def.field_type.parse_custom_spec() {
+                    if let Some(val) = obj.get(&def.key).cloned() {
+                        if !val.is_null() {
+                            let normalized = ctx
+                                .validate_plugin_custom_field(pslug, fkey, &def.key, val, locale)
+                                .await?;
+                            obj.insert(def.key.clone(), normalized);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Run `filter:entry.before_save` plugins (can augment excerpt/fields or reject save)
+    let filtered = ctx
+        .run_entry_before_save_filters(
+            json!({
+                "contentTypeId": content_type_id,
+                "locale": locale,
+                "slug": slug,
+                "title": title,
+                "excerpt": excerpt,
+                "fields": fields,
+            }),
+            locale,
+        )
+        .await?;
+
+    let next_excerpt = filtered
+        .get("excerpt")
+        .and_then(Value::as_str)
+        .map(String::from)
+        .unwrap_or(excerpt);
+    let next_fields = filtered
+        .get("fields")
+        .filter(|v| v.is_object())
+        .cloned()
+        .unwrap_or(fields);
+
+    Ok((next_excerpt, next_fields))
+}
+
 pub async fn create_entry(
     State(ctx): State<AppContext>,
     auth: AuthenticatedSession,
@@ -459,6 +515,17 @@ pub async fn create_entry(
         auth.require_permission("content.publish")?;
     }
 
+    let (excerpt, fields) = apply_plugin_entry_hooks_before_save(
+        &ctx,
+        &req.content_type_id,
+        &req.locale,
+        &req.slug,
+        &req.title,
+        req.excerpt,
+        req.fields,
+    )
+    .await?;
+
     let created = ctx
         .db
         .create_entry(
@@ -468,10 +535,10 @@ pub async fn create_entry(
                 locale: req.locale,
                 slug: req.slug,
                 title: req.title,
-                excerpt: req.excerpt,
+                excerpt,
                 status,
                 blocks: req.blocks,
-                fields: req.fields,
+                fields,
                 seo: req.seo,
                 featured_media_id: req.featured_media_id,
                 is_featured: req.is_featured,
@@ -506,6 +573,18 @@ pub async fn create_entry(
         "entry.created",
         json!({ "id": created.id, "type": created.content_type_slug, "slug": created.slug, "status": created.status }),
     );
+    ctx.run_plugin_action_hooks(
+        "action:entry.created",
+        json!({
+            "id": created.id,
+            "type": created.content_type_slug,
+            "slug": created.slug,
+            "title": created.title,
+            "status": created.status
+        }),
+        &created.locale,
+    )
+    .await;
     if created.status == EntryStatus::Published {
         dispatch_webhook_event(
             ctx.clone(),
@@ -558,6 +637,17 @@ pub async fn update_entry(
         auth.require_permission("content.publish")?;
     }
 
+    let (excerpt, fields) = apply_plugin_entry_hooks_before_save(
+        &ctx,
+        &existing.content_type_id,
+        &req.locale,
+        &req.slug,
+        &req.title,
+        req.excerpt,
+        req.fields,
+    )
+    .await?;
+
     let updated = ctx
         .db
         .update_entry(
@@ -570,10 +660,10 @@ pub async fn update_entry(
                 locale: req.locale,
                 slug: req.slug,
                 title: req.title,
-                excerpt: req.excerpt,
+                excerpt,
                 status,
                 blocks: req.blocks,
-                fields: req.fields,
+                fields,
                 seo: req.seo,
                 featured_media_id: req.featured_media_id,
                 is_featured: req.is_featured,
@@ -603,6 +693,18 @@ pub async fn update_entry(
         "entry.updated",
         json!({ "id": updated.id, "type": updated.content_type_slug, "slug": updated.slug, "status": updated.status }),
     );
+    ctx.run_plugin_action_hooks(
+        "action:entry.updated",
+        json!({
+            "id": updated.id,
+            "type": updated.content_type_slug,
+            "slug": updated.slug,
+            "title": updated.title,
+            "status": updated.status
+        }),
+        &updated.locale,
+    )
+    .await;
     if existing.status != EntryStatus::Published && updated.status == EntryStatus::Published {
         dispatch_webhook_event(
             ctx.clone(),
@@ -664,6 +766,17 @@ pub async fn delete_entry(
         "entry.deleted",
         json!({ "id": id, "type": existing.content_type_slug, "slug": existing.slug }),
     );
+    ctx.run_plugin_action_hooks(
+        "action:entry.deleted",
+        json!({
+            "id": id,
+            "type": existing.content_type_slug,
+            "slug": existing.slug,
+            "title": existing.title
+        }),
+        &existing.locale,
+    )
+    .await;
 
     Ok(Json(OkResponse { ok: true }))
 }

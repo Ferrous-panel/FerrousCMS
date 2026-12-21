@@ -9,6 +9,7 @@ pub mod i18n;
 pub mod media;
 pub mod models;
 pub mod modules_repo;
+pub mod plugin_extensions;
 pub mod plugins_repo;
 pub mod repo;
 pub mod security;
@@ -100,11 +101,18 @@ impl AppContext {
                 "entry.published",
                 serde_json::json!({ "entryId": entry_id, "trigger": "scheduled" }),
             );
+            self.run_plugin_action_hooks(
+                "action:entry.published",
+                serde_json::json!({ "entryId": entry_id, "trigger": "scheduled" }),
+                "vi",
+            )
+            .await;
         }
         Ok(published)
     }
 
-    /// Spawns a lightweight background scheduler publishing due scheduled entries every 30s.
+    /// Spawns a lightweight background scheduler publishing due scheduled entries and executing
+    /// due sandboxed plugin cron jobs every 30s.
     pub fn spawn_background_scheduler(&self) -> tokio::task::JoinHandle<()> {
         let ctx = self.clone();
         tokio::spawn(async move {
@@ -114,6 +122,9 @@ impl AppContext {
                 interval.tick().await;
                 if let Err(err) = ctx.run_scheduled_publish_tick().await {
                     tracing::warn!(error = %err, "scheduled publish tick failed");
+                }
+                if let Err(err) = ctx.run_due_plugin_cron_tick().await {
+                    tracing::warn!(error = %err, "plugin cron tick failed");
                 }
             }
         })

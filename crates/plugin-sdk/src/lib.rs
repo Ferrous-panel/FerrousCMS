@@ -663,3 +663,67 @@ pub struct FieldValidateResponse {
     #[serde(default)]
     pub error: String,
 }
+
+/// Shop payment verification payload passed to `payment:verify` plugins.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentVerifyRequest {
+    pub order_number: String,
+    pub reference: String,
+    pub amount: i64,
+    pub currency: String,
+}
+
+/// Shop payment verification outcome returned by `payment:verify` plugins.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentVerifyResponse {
+    pub verified: bool,
+    pub payment_status: String,
+    #[serde(default)]
+    pub reference: String,
+    #[serde(default)]
+    pub message: String,
+}
+
+/// Shop payment refund payload passed to `payment:refund` plugins.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentRefundRequest {
+    pub order_number: String,
+    pub reference: String,
+    pub amount: i64,
+    pub currency: String,
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// Shop payment refund outcome returned by `payment:refund` plugins.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentRefundResponse {
+    pub refunded: bool,
+    pub payment_status: String,
+    #[serde(default)]
+    pub refund_reference: String,
+    #[serde(default)]
+    pub message: String,
+}
+
+/// Structured request payload passed into `kind = "api"` (`/api/v1/ext/<slug>/*`) invocations.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginApiRequest {
+    pub method: String,
+    pub path: String,
+    #[serde(default)]
+    pub query: BTreeMap<String, String>,
+    #[serde(default)]
+    pub body: Value,
+    #[serde(default)]
+    pub actor_user_id: Option<String>,
+    #[serde(default)]
+    pub actor_username: Option<String>,
+    #[serde(default)]
+    pub actor_roles: Vec<String>,
+}

@@ -478,6 +478,13 @@ export function ShopPage({ lang }: Props) {
                     <span className="text-sm font-semibold">{o.customerName}</span> ·{' '}
                     <span className="text-xs text-slate-500">{o.customerPhone}</span>
                     <div className="text-xs text-slate-500">{o.shippingAddress}</div>
+                    {(o.shippingProvider && o.shippingProvider !== 'builtin') || o.shippingTrackingCode ? (
+                      <div className="text-[11px] font-mono text-sky-700 dark:text-sky-400 mt-0.5">
+                        {tr(lang, 'Vận chuyển', 'Shipping')}: {o.shippingProvider}
+                        {o.shippingService ? ` (${o.shippingService})` : ''}
+                        {o.shippingTrackingCode ? ` · Tracking: ${o.shippingTrackingCode}` : ''}
+                      </div>
+                    ) : null}
                   </div>
                   <div className="text-right">
                     <div className="font-bold text-sm">{fmtMoney(o.totalAmount, o.currency)}</div>
@@ -507,6 +514,42 @@ export function ShopPage({ lang }: Props) {
                   >
                     {tr(lang, 'Hoàn thành', 'Complete')}
                   </button>
+                  {o.paymentMethod.startsWith('plugin:') && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            setError('');
+                            await apiRequest('POST', `/api/v1/shop/orders/${o.id}/payment-verify`);
+                            await loadAll();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Payment verify failed');
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-sky-300 dark:border-sky-800 text-sky-700 dark:text-sky-300 text-xs cursor-pointer"
+                      >
+                        {tr(lang, 'Xác minh thanh toán (Plugin)', 'Verify Payment (Plugin)')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            setError('');
+                            await apiRequest('POST', `/api/v1/shop/orders/${o.id}/payment-refund`, {
+                              reason: 'Admin initiated refund',
+                            });
+                            await loadAll();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Payment refund failed');
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs cursor-pointer"
+                      >
+                        {tr(lang, 'Hoàn tiền (Plugin)', 'Refund (Plugin)')}
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => void updateOrder(o.id, 'cancelled', o.paymentStatus)}

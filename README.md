@@ -44,7 +44,7 @@ Open-source (`MIT OR Apache-2.0`), self-hosted, pure-Rust Content Management Sys
 
 - [x] **Phase E1 — Extension Spec v1 (`crates/extension-spec`), Ed25519 Signing & Canonical Checksums, Zip-Bomb Ratio Guard, 5 Draft 2020-12 JSON Schemas (`/api/v1/schemas/*`) & Backward-Compatible Theme/Plugin Manifests**
 - [x] **Phase E2 + 4-Pillar Security Audit — External Installer (ZIP/HTTPS/GitHub/Registry), Staging Inspect & Trust Keys, Anti-TOCTOU Rollback, Safe Uninstall, 5-Fault Circuit Breaker & Full Security/Dual-DB/Panel Hardening**
-- [ ] **Phase E3 — Full Plugin Extension Points (Hooks, Filters, REST APIs, Rich Blocks, Custom Fields, Safe Admin UI Schema + Sandboxed Iframe, Dashboard Widgets, Cron, Payment & Shipping Providers)**
+- [x] **Phase E3 — Full Plugin Extension Points (`ferrous_host::http_request` DNS-Pinned HTTPS SSRF Guard, Hooks, Filters, Dynamic-Auth `/api/v1/ext/*` REST APIs, Rich `block_defs`, Custom `field_types`, Zero-JS Schema UI + Sandboxed `<iframe sandbox="allow-scripts">` Nonce Bridge, Dashboard Widgets, Cron Scheduler, Fail-Open Shop Shipping & Payment Verify/Refund)**
 - [ ] **Phase E4 — No-Code Visual Page Builder (Header/Footer/Pages/Templates/Widgets), Global Design Tokens, Responsive Controls, Multi-Level Menus, Reusable Patterns, Undo/Redo, Export/Import & Custom CSS**
 - [ ] **Phase E5 — Developer CLI Tooling (`keygen`, `theme|plugin new|dev|validate|pack|sign` with hot reload) & Full Spec/Hooks/Versioning Docs**
 - [ ] **Phase E6 — Standalone External Theme & External Plugin Repositories + End-to-End Acceptance Verification**

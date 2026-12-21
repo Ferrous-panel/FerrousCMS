@@ -175,6 +175,77 @@ pub async fn public_apply_coupon(
     Ok((jar, Json(summary)))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShippingQuotesRequest {
+    #[serde(default)]
+    pub destination_address: String,
+    #[serde(default)]
+    pub province: String,
+    #[serde(default)]
+    pub district: String,
+    #[serde(default)]
+    pub weight_grams: i64,
+    #[serde(default)]
+    pub subtotal_amount: Option<i64>,
+    #[serde(default)]
+    pub items_count: Option<i64>,
+    #[serde(default)]
+    pub locale: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShippingQuotesResponse {
+    pub quotes: Vec<ferrous_cms_core::plugin_extensions::ShippingQuoteEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefundOrderPaymentRequest {
+    #[serde(default)]
+    pub reason: String,
+}
+
+pub async fn public_shipping_quotes(
+    State(ctx): State<AppContext>,
+    RequestSecure(secure_cookie): RequestSecure,
+    jar: CookieJar,
+    Json(req): Json<ShippingQuotesRequest>,
+) -> Result<(CookieJar, Json<ShippingQuotesResponse>), ApiError> {
+    ensure_shop_module_active(&ctx).await?;
+    let (jar, hash) = resolve_or_create_cart_token(jar, secure_cookie)?;
+    let cart = ctx.db.get_hydrated_cart(&hash).await?;
+    let subtotal = if cart.subtotal_amount > 0 {
+        cart.subtotal_amount
+    } else {
+        req.subtotal_amount.unwrap_or(0).max(0)
+    };
+    let items_count = if !cart.items.is_empty() {
+        cart.items
+            .iter()
+            .fold(0_i64, |acc, item| acc.saturating_add(item.quantity))
+    } else {
+        req.items_count.unwrap_or(1).max(1)
+    };
+    let locale = req.locale.as_deref().unwrap_or("vi");
+    let quotes = ctx
+        .quote_shipping_options(
+            ferrous_cms_core::ferrous_cms_plugin_sdk::ShippingQuoteRequest {
+                destination_address: req.destination_address.chars().take(400).collect(),
+                province: req.province.chars().take(120).collect(),
+                district: req.district.chars().take(120).collect(),
+                subtotal_amount: subtotal,
+                currency: cart.currency,
+                items_count,
+                weight_grams: req.weight_grams.clamp(0, 100_000),
+            },
+            locale,
+        )
+        .await?;
+    Ok((jar, Json(ShippingQuotesResponse { quotes })))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn public_checkout(
     State(ctx): State<AppContext>,
@@ -224,10 +295,56 @@ pub async fn public_checkout(
         }
     }
 
+    // Resolve server-side shipping quote if customer chose a plugin shipping provider.
+    // Fail-open guarantee: if the shipping plugin fails or does not return a valid quote,
+    // gracefully fall back to the built-in Shop default shipping fee instead of failing checkout.
+    let req_province = req.shipping_province.clone();
+    let req_district = req.shipping_district.clone();
+    let req_address = req.shipping_address.clone();
+    let requested_ship_provider = req
+        .shipping_provider
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty() && s != "builtin");
+    let requested_ship_service = req
+        .shipping_service
+        .as_deref()
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let shipping_override = if let Some(ref sp_slug) = requested_ship_provider {
+        let cart_preview = ctx.db.get_hydrated_cart(&hash).await?;
+        let items_cnt = cart_preview
+            .items
+            .iter()
+            .fold(0_i64, |acc, it| acc.saturating_add(it.quantity));
+        let quotes = ctx
+            .quote_shipping_options(
+                ferrous_cms_core::ferrous_cms_plugin_sdk::ShippingQuoteRequest {
+                    destination_address: req_address.clone(),
+                    province: req_province.clone(),
+                    district: req_district.clone(),
+                    subtotal_amount: cart_preview.subtotal_amount,
+                    currency: cart_preview.currency,
+                    items_count: items_cnt.max(1),
+                    weight_grams: items_cnt.max(1).saturating_mul(500),
+                },
+                "vi",
+            )
+            .await
+            .unwrap_or_default();
+        let matched = quotes.into_iter().find(|q| {
+            q.provider == *sp_slug
+                && (requested_ship_service.is_empty() || q.service_code == requested_ship_service)
+        });
+        matched.map(|m| (m.provider, m.service_code, m.fee_amount))
+    } else {
+        None
+    };
+
     let clear_cart_now = plugin_payment_slug.is_none();
     let mut order = ctx
         .db
-        .checkout_cart_with_options(&hash, req, clear_cart_now)
+        .checkout_cart_with_shipping_and_options(&hash, req, shipping_override, clear_cart_now)
         .await?;
 
     if let Some(ref pslug) = plugin_payment_slug {
@@ -277,6 +394,44 @@ pub async fn public_checkout(
                     tracing::error!(order_id = %order.id, error = %cancel_err, "failed to cancel errored plugin order");
                 }
                 return Err(ApiError::from(err));
+            }
+        }
+    }
+
+    // If checkout used a plugin shipping provider, create carrier shipment (fail-open: order persists
+    // cleanly even if carrier plugin fails to issue a tracking code).
+    if order.shipping_provider != "builtin" {
+        let cod_amount = if order.payment_method == "cod" {
+            order.total_amount
+        } else {
+            0
+        };
+        if let Ok(shipment) = ctx
+            .create_plugin_shipment(
+                &order.shipping_provider,
+                ferrous_cms_core::ferrous_cms_plugin_sdk::ShipmentCreateRequest {
+                    order_number: order.order_number.clone(),
+                    service_code: order.shipping_service.clone(),
+                    recipient_name: order.customer_name.clone(),
+                    recipient_phone: order.customer_phone.clone(),
+                    destination_address: order.shipping_address.clone(),
+                    province: req_province,
+                    cod_amount,
+                    total_amount: order.total_amount,
+                    currency: order.currency.clone(),
+                },
+                "vi",
+            )
+            .await
+        {
+            if !shipment.tracking_code.trim().is_empty() {
+                if let Ok(updated_order) = ctx
+                    .db
+                    .update_order_shipping_tracking(&order.id, &shipment.tracking_code)
+                    .await
+                {
+                    order = updated_order;
+                }
             }
         }
     }
@@ -544,5 +699,160 @@ pub async fn admin_update_order_status(
             }),
         )
         .await?;
+    ctx.run_plugin_action_hooks(
+        "action:order.status_changed",
+        json!({
+            "id": updated.id,
+            "orderNumber": updated.order_number,
+            "orderStatus": updated.order_status,
+            "paymentStatus": updated.payment_status
+        }),
+        "vi",
+    )
+    .await;
     Ok(Json(updated))
+}
+
+pub async fn admin_verify_order_payment(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    auth.require_permission("shop.orders.manage")?;
+    let order = ctx
+        .db
+        .get_order_by_id(&id)
+        .await?
+        .ok_or_else(|| ApiError::from(CoreError::NotFound("order not found".to_string())))?;
+    let pslug = order
+        .payment_method
+        .strip_prefix("plugin:")
+        .ok_or_else(|| {
+            ApiError::from(CoreError::Validation(
+                "order does not use a plugin payment gateway".to_string(),
+            ))
+        })?
+        .to_string();
+
+    let verify_res = ctx
+        .verify_payment_plugin(
+            &pslug,
+            ferrous_cms_core::ferrous_cms_plugin_sdk::PaymentVerifyRequest {
+                order_number: order.order_number.clone(),
+                reference: order.vietqr_reference.clone(),
+                amount: order.total_amount,
+                currency: order.currency.clone(),
+            },
+            "vi",
+        )
+        .await?;
+
+    let updated = if verify_res.verified {
+        let next_ref = if verify_res.reference.trim().is_empty() {
+            order.vietqr_reference.clone()
+        } else {
+            verify_res.reference.clone()
+        };
+        ctx.db
+            .update_order_payment_outcome(&order.id, &verify_res.payment_status, &next_ref)
+            .await?
+    } else {
+        order
+    };
+
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "order.payment_verified",
+            "order",
+            &updated.id,
+            json!({
+                "plugin": pslug,
+                "verified": verify_res.verified,
+                "paymentStatus": updated.payment_status,
+                "message": verify_res.message
+            }),
+        )
+        .await?;
+
+    Ok(Json(json!({
+        "order": updated,
+        "verification": verify_res
+    })))
+}
+
+pub async fn admin_refund_order_payment(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path(id): Path<String>,
+    Json(req): Json<RefundOrderPaymentRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    auth.require_permission("shop.orders.manage")?;
+    let order = ctx
+        .db
+        .get_order_by_id(&id)
+        .await?
+        .ok_or_else(|| ApiError::from(CoreError::NotFound("order not found".to_string())))?;
+    let pslug = order
+        .payment_method
+        .strip_prefix("plugin:")
+        .ok_or_else(|| {
+            ApiError::from(CoreError::Validation(
+                "order does not use a plugin payment gateway".to_string(),
+            ))
+        })?
+        .to_string();
+
+    let refund_res = ctx
+        .refund_payment_plugin(
+            &pslug,
+            ferrous_cms_core::ferrous_cms_plugin_sdk::PaymentRefundRequest {
+                order_number: order.order_number.clone(),
+                reference: order.vietqr_reference.clone(),
+                amount: order.total_amount,
+                currency: order.currency.clone(),
+                reason: req.reason.chars().take(240).collect(),
+            },
+            "vi",
+        )
+        .await?;
+
+    let updated = if refund_res.refunded {
+        let next_ref = if refund_res.refund_reference.trim().is_empty() {
+            order.vietqr_reference.clone()
+        } else {
+            refund_res.refund_reference.clone()
+        };
+        ctx.db
+            .update_order_payment_outcome(&order.id, &refund_res.payment_status, &next_ref)
+            .await?
+    } else {
+        order
+    };
+
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "order.payment_refunded",
+            "order",
+            &updated.id,
+            json!({
+                "plugin": pslug,
+                "refunded": refund_res.refunded,
+                "paymentStatus": updated.payment_status,
+                "message": refund_res.message
+            }),
+        )
+        .await?;
+
+    Ok(Json(json!({
+        "order": updated,
+        "refund": refund_res
+    })))
 }

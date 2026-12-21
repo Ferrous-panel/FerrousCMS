@@ -139,6 +139,17 @@ pub async fn activate_theme(
         )
         .await?;
 
+    ctx.run_plugin_action_hooks(
+        "action:theme.activated",
+        json!({
+            "slug": loaded.manifest.slug,
+            "name": loaded.manifest.name,
+            "version": loaded.manifest.version
+        }),
+        "vi",
+    )
+    .await;
+
     Ok(Json(ThemeStatusResponse {
         ok: true,
         active_theme: updated.active_theme,

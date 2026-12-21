@@ -66,13 +66,15 @@ async fn get_readyz(State(ctx): State<AppContext>) -> Result<Json<serde_json::Va
 }
 
 async fn load_menu_items(ctx: &AppContext, location: &str, locale: &str) -> Vec<MenuItemNode> {
-    ctx.db
+    let base = ctx
+        .db
         .get_menu_for_location(location, locale)
         .await
         .ok()
         .flatten()
         .map(|m| m.items)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    ctx.run_menu_items_filters(location, base, locale).await
 }
 
 async fn render_home_for_theme(
@@ -298,6 +300,23 @@ async fn render_entry_page(
                             serde_json::Value::String(clean_html),
                         );
                     }
+                }
+            }
+        } else if blk.kind == "html" {
+            if let Some(raw_html) = blk.data.get("html").and_then(|v| v.as_str()) {
+                let filtered = ctx
+                    .run_content_render_filters(
+                        ferrous_cms_core::ferrous_cms_plugin_sdk::ContentRenderFilterPayload {
+                            entry_id: rendered_entry.id.clone(),
+                            content_type: rendered_entry.content_type_slug.clone(),
+                            slug: rendered_entry.slug.clone(),
+                            html: raw_html.to_string(),
+                        },
+                        locale.as_str(),
+                    )
+                    .await;
+                if let Some(obj) = blk.data.as_object_mut() {
+                    obj.insert("html".to_string(), serde_json::Value::String(filtered.html));
                 }
             }
         }

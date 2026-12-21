@@ -217,6 +217,14 @@ pub struct CheckoutInput {
     pub customer_phone: String,
     pub shipping_address: String,
     #[serde(default)]
+    pub shipping_province: String,
+    #[serde(default)]
+    pub shipping_district: String,
+    #[serde(default)]
+    pub shipping_provider: Option<String>,
+    #[serde(default)]
+    pub shipping_service: Option<String>,
+    #[serde(default)]
     pub note: String,
     pub payment_method: String,
     pub coupon_code: Option<String>,
@@ -246,6 +254,9 @@ pub struct OrderRecord {
     pub customer_email: String,
     pub customer_phone: String,
     pub shipping_address: String,
+    pub shipping_provider: String,
+    pub shipping_service: String,
+    pub shipping_tracking_code: String,
     pub note: String,
     pub payment_method: String,
     pub payment_status: String,
@@ -1451,6 +1462,24 @@ impl DbPool {
         input: CheckoutInput,
         clear_cart_immediately: bool,
     ) -> Result<OrderRecord, CoreError> {
+        self.checkout_cart_with_shipping_and_options(
+            token_hash,
+            input,
+            None,
+            clear_cart_immediately,
+        )
+        .await
+    }
+
+    /// Full checkout supporting server-validated plugin shipping override
+    /// `(shipping_provider, shipping_service, fee_amount_i64)` and optional deferred cart clearing.
+    pub async fn checkout_cart_with_shipping_and_options(
+        &self,
+        token_hash: &str,
+        input: CheckoutInput,
+        shipping_override: Option<(String, String, i64)>,
+        clear_cart_immediately: bool,
+    ) -> Result<OrderRecord, CoreError> {
         let name = input.customer_name.trim();
         let phone = input.customer_phone.trim();
         let addr = input.shipping_address.trim();
@@ -1552,11 +1581,33 @@ impl DbPool {
             ));
         }
 
+        let (shipping_provider, shipping_service, eff_ship_fee, eff_free_threshold) =
+            if let Some((prov, svc, fee)) = shipping_override {
+                if fee < 0 {
+                    return Err(CoreError::Validation(
+                        "shipping fee cannot be negative".to_string(),
+                    ));
+                }
+                (
+                    prov.chars().take(64).collect::<String>(),
+                    svc.chars().take(64).collect::<String>(),
+                    fee,
+                    0_i64,
+                )
+            } else {
+                (
+                    "builtin".to_string(),
+                    "standard".to_string(),
+                    cfg.default_shipping_fee,
+                    cfg.free_shipping_threshold,
+                )
+            };
+
         let totals: OrderTotals = calculate_order_totals(
             &priced_inputs,
             coupon_rule.as_ref(),
-            cfg.default_shipping_fee,
-            cfg.free_shipping_threshold,
+            eff_ship_fee,
+            eff_free_threshold,
         )
         .map_err(|e| CoreError::Validation(e.to_string()))?;
 
@@ -1642,10 +1693,11 @@ impl DbPool {
                 sqlx::query(
                     "INSERT INTO orders (
                         id, order_number, customer_name, customer_email, customer_phone,
-                        shipping_address, note, payment_method, payment_status, order_status,
+                        shipping_address, shipping_provider, shipping_service, shipping_tracking_code,
+                        note, payment_method, payment_status, order_status,
                         currency, subtotal_amount, discount_amount, shipping_amount, total_amount,
                         coupon_code, vietqr_payload, vietqr_reference, created_at, updated_at
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'pending', ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?18)",
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '', ?9, ?10, ?11, 'pending', ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?20)",
                 )
                 .bind(&order_id)
                 .bind(&order_number)
@@ -1653,6 +1705,8 @@ impl DbPool {
                 .bind(&email)
                 .bind(phone)
                 .bind(addr)
+                .bind(&shipping_provider)
+                .bind(&shipping_service)
                 .bind(&note)
                 .bind(&pay_method)
                 .bind(payment_status)
@@ -1737,10 +1791,11 @@ impl DbPool {
                 sqlx::query(
                     "INSERT INTO orders (
                         id, order_number, customer_name, customer_email, customer_phone,
-                        shipping_address, note, payment_method, payment_status, order_status,
+                        shipping_address, shipping_provider, shipping_service, shipping_tracking_code,
+                        note, payment_method, payment_status, order_status,
                         currency, subtotal_amount, discount_amount, shipping_amount, total_amount,
                         coupon_code, vietqr_payload, vietqr_reference, created_at, updated_at
-                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)",
+                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '', $9, $10, $11, 'pending', $12, $13, $14, $15, $16, $17, $18, $19, $20, $20)",
                 )
                 .bind(&order_id)
                 .bind(&order_number)
@@ -1748,6 +1803,8 @@ impl DbPool {
                 .bind(&email)
                 .bind(phone)
                 .bind(addr)
+                .bind(&shipping_provider)
+                .bind(&shipping_service)
                 .bind(&note)
                 .bind(&pay_method)
                 .bind(payment_status)
@@ -1826,7 +1883,8 @@ impl DbPool {
             Self::Sqlite(pool) => {
                 let rows = sqlx::query(
                     "SELECT id, order_number, customer_name, customer_email, customer_phone,
-                            shipping_address, note, payment_method, payment_status, order_status,
+                            shipping_address, shipping_provider, shipping_service, shipping_tracking_code,
+                            note, payment_method, payment_status, order_status,
                             currency, subtotal_amount, discount_amount, shipping_amount, total_amount,
                             coupon_code, vietqr_payload, vietqr_reference, created_at, updated_at
                      FROM orders ORDER BY created_at DESC LIMIT ?1",
@@ -1839,7 +1897,8 @@ impl DbPool {
             Self::Postgres(pool) => {
                 let rows = sqlx::query(
                     "SELECT id, order_number, customer_name, customer_email, customer_phone,
-                            shipping_address, note, payment_method, payment_status, order_status,
+                            shipping_address, shipping_provider, shipping_service, shipping_tracking_code,
+                            note, payment_method, payment_status, order_status,
                             currency, subtotal_amount, discount_amount, shipping_amount, total_amount,
                             coupon_code, vietqr_payload, vietqr_reference, created_at, updated_at
                      FROM orders ORDER BY created_at DESC LIMIT $1",
@@ -1861,7 +1920,8 @@ impl DbPool {
             Self::Sqlite(pool) => {
                 let row = sqlx::query(
                     "SELECT id, order_number, customer_name, customer_email, customer_phone,
-                            shipping_address, note, payment_method, payment_status, order_status,
+                            shipping_address, shipping_provider, shipping_service, shipping_tracking_code,
+                            note, payment_method, payment_status, order_status,
                             currency, subtotal_amount, discount_amount, shipping_amount, total_amount,
                             coupon_code, vietqr_payload, vietqr_reference, created_at, updated_at
                      FROM orders WHERE id = ?1 LIMIT 1",
@@ -1874,7 +1934,8 @@ impl DbPool {
             Self::Postgres(pool) => {
                 let row = sqlx::query(
                     "SELECT id, order_number, customer_name, customer_email, customer_phone,
-                            shipping_address, note, payment_method, payment_status, order_status,
+                            shipping_address, shipping_provider, shipping_service, shipping_tracking_code,
+                            note, payment_method, payment_status, order_status,
                             currency, subtotal_amount, discount_amount, shipping_amount, total_amount,
                             coupon_code, vietqr_payload, vietqr_reference, created_at, updated_at
                      FROM orders WHERE id = $1 LIMIT 1",
@@ -2054,6 +2115,41 @@ impl DbPool {
                 )
                 .bind(&ps)
                 .bind(&clean_ref)
+                .bind(now)
+                .bind(order_id)
+                .execute(pool)
+                .await?;
+            }
+        }
+        self.get_order_by_id(order_id)
+            .await?
+            .ok_or_else(|| CoreError::NotFound("order not found".to_string()))
+    }
+
+    pub async fn update_order_shipping_tracking(
+        &self,
+        order_id: &str,
+        tracking_code: &str,
+    ) -> Result<OrderRecord, CoreError> {
+        let now = Utc::now();
+        let now_str = now.to_rfc3339();
+        let clean_code: String = tracking_code.trim().chars().take(120).collect();
+        match self {
+            Self::Sqlite(pool) => {
+                sqlx::query(
+                    "UPDATE orders SET shipping_tracking_code = ?1, updated_at = ?2 WHERE id = ?3",
+                )
+                .bind(&clean_code)
+                .bind(&now_str)
+                .bind(order_id)
+                .execute(pool)
+                .await?;
+            }
+            Self::Postgres(pool) => {
+                sqlx::query(
+                    "UPDATE orders SET shipping_tracking_code = $1, updated_at = $2 WHERE id = $3",
+                )
+                .bind(&clean_code)
                 .bind(now)
                 .bind(order_id)
                 .execute(pool)
@@ -2642,6 +2738,11 @@ fn decode_sqlite_order(r: &sqlx::sqlite::SqliteRow) -> OrderRecord {
         customer_email: r.try_get("customer_email").unwrap_or_default(),
         customer_phone: r.try_get("customer_phone").unwrap_or_default(),
         shipping_address: r.try_get("shipping_address").unwrap_or_default(),
+        shipping_provider: r
+            .try_get("shipping_provider")
+            .unwrap_or_else(|_| "builtin".into()),
+        shipping_service: r.try_get("shipping_service").unwrap_or_default(),
+        shipping_tracking_code: r.try_get("shipping_tracking_code").unwrap_or_default(),
         note: r.try_get("note").unwrap_or_default(),
         payment_method: r.try_get("payment_method").unwrap_or_default(),
         payment_status: r.try_get("payment_status").unwrap_or_default(),
@@ -2669,6 +2770,11 @@ fn decode_pg_order(r: &sqlx::postgres::PgRow) -> OrderRecord {
         customer_email: r.try_get("customer_email").unwrap_or_default(),
         customer_phone: r.try_get("customer_phone").unwrap_or_default(),
         shipping_address: r.try_get("shipping_address").unwrap_or_default(),
+        shipping_provider: r
+            .try_get("shipping_provider")
+            .unwrap_or_else(|_| "builtin".into()),
+        shipping_service: r.try_get("shipping_service").unwrap_or_default(),
+        shipping_tracking_code: r.try_get("shipping_tracking_code").unwrap_or_default(),
         note: r.try_get("note").unwrap_or_default(),
         payment_method: r.try_get("payment_method").unwrap_or_default(),
         payment_status: r.try_get("payment_status").unwrap_or_default(),

@@ -162,6 +162,10 @@ pub fn api_v1_router() -> Router<AppContext> {
             "/public/shop/cart/coupon",
             post(routes::shop::public_apply_coupon),
         )
+        .route(
+            "/public/shop/shipping-quotes",
+            post(routes::shop::public_shipping_quotes),
+        )
         .route("/public/shop/checkout", post(routes::shop::public_checkout))
         .route(
             "/shop/config",
@@ -187,6 +191,14 @@ pub fn api_v1_router() -> Router<AppContext> {
         .route(
             "/shop/orders/{id}/status",
             put(routes::shop::admin_update_order_status),
+        )
+        .route(
+            "/shop/orders/{id}/payment-verify",
+            post(routes::shop::admin_verify_order_payment),
+        )
+        .route(
+            "/shop/orders/{id}/payment-refund",
+            post(routes::shop::admin_refund_order_payment),
         )
         // Module: Company (Public contact form + Admin leads inbox)
         .route(
@@ -244,11 +256,32 @@ pub fn api_v1_router() -> Router<AppContext> {
             "/backups/{filename}",
             delete(routes::backups::delete_backup),
         )
-        // WebAssembly Plugins (Wasmtime Sandbox + Permission Approval + Circuit Breaker)
+        // WebAssembly Plugins (Wasmtime Sandbox + Permission Approval + Phase E3 Extension Points)
         .route("/plugins", get(routes::plugins::list_plugins))
         .route(
             "/plugins/capabilities",
             get(routes::plugins::get_plugin_capabilities),
+        )
+        .route(
+            "/plugins/widgets",
+            get(routes::plugins::list_plugin_widgets),
+        )
+        .route(
+            "/plugins/cron-runs",
+            get(routes::plugins::list_plugin_cron_runs),
+        )
+        .route(
+            "/plugins/{slug}/cron/{job_name}/run",
+            post(routes::plugins::trigger_plugin_cron_run),
+        )
+        .route(
+            "/plugins/{slug}/admin-pages/{page_slug}",
+            get(routes::plugins::get_plugin_admin_page)
+                .post(routes::plugins::post_plugin_admin_page),
+        )
+        .route(
+            "/plugins/{slug}/iframe/{*asset}",
+            get(routes::plugins::serve_plugin_iframe_asset),
         )
         .route(
             "/plugins/install-bundled/{slug}",
@@ -271,6 +304,15 @@ pub fn api_v1_router() -> Router<AppContext> {
             put(routes::plugins::update_plugin_settings),
         )
         .route("/plugins/{slug}", delete(routes::plugins::uninstall_plugin))
+        // Plugin REST API endpoints (`/api/v1/ext/{slug}/{*subpath}`, dynamic per-route auth)
+        .route(
+            "/ext/{slug}/{*subpath}",
+            get(routes::plugins::handle_plugin_api_route)
+                .post(routes::plugins::handle_plugin_api_route)
+                .put(routes::plugins::handle_plugin_api_route)
+                .patch(routes::plugins::handle_plugin_api_route)
+                .delete(routes::plugins::handle_plugin_api_route),
+        )
         // Extension Ecosystem (Spec v1): External Install, Trust Keys, Registries, Rollback
         .route(
             "/extensions/policy",

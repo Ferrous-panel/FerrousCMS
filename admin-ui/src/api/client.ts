@@ -105,7 +105,8 @@ export type FieldType =
   | 'select'
   | 'date'
   | 'media'
-  | 'relation';
+  | 'relation'
+  | `custom:${string}:${string}`;
 
 export interface FieldSchema {
   key: string;
@@ -466,6 +467,9 @@ export interface OrderRecord {
   customerEmail: string;
   customerPhone: string;
   shippingAddress: string;
+  shippingProvider?: string;
+  shippingService?: string;
+  shippingTrackingCode?: string;
   note: string;
   paymentMethod: string;
   paymentStatus: string;
@@ -650,6 +654,9 @@ export interface PluginSettingField {
   kind: string;
   defaultValue: string;
   options: string[];
+  required?: boolean;
+  min?: number | null;
+  max?: number | null;
   description: string;
 }
 
@@ -792,11 +799,55 @@ export interface PluginPaymentGateway {
   pluginSlug: string;
   pluginName: string;
   devOnly: boolean;
+  supportsVerify?: boolean;
+  supportsRefund?: boolean;
 }
 
 export interface PluginShippingProvider {
   pluginSlug: string;
   pluginName: string;
+  supportsShipment?: boolean;
+}
+
+export interface DashboardWidgetItem {
+  label: string;
+  value: string;
+  percent?: number;
+}
+
+export interface DashboardWidgetPayload {
+  kind: 'metric' | 'list' | 'status' | 'bars' | string;
+  value: string;
+  subtitle: string;
+  tone: string;
+  items: DashboardWidgetItem[];
+}
+
+export interface RenderedDashboardWidget {
+  pluginSlug: string;
+  pluginName: string;
+  key: string;
+  titleVi: string;
+  titleEn: string;
+  size: string;
+  ok: boolean;
+  payload: DashboardWidgetPayload | null;
+  error: string | null;
+}
+
+export interface AdminUiDocument {
+  title: string;
+  subtitle: string;
+  notice: string;
+  components: Record<string, unknown>[];
+}
+
+export interface PluginAdminPageResponse {
+  pluginSlug: string;
+  pluginName: string;
+  page: PluginAdminPageDef;
+  document: AdminUiDocument | null;
+  iframeUrl: string | null;
 }
 
 export interface PluginCapabilitiesResponse {
@@ -805,6 +856,7 @@ export interface PluginCapabilitiesResponse {
   shippingProviders?: PluginShippingProvider[];
   fieldTypes?: { pluginSlug: string; pluginName: string; def: PluginFieldTypeDef }[];
   adminPages?: { pluginSlug: string; pluginName: string; page: PluginAdminPageDef }[];
+  dashboardWidgets?: { pluginSlug: string; pluginName: string; widget: PluginDashboardWidgetDef }[];
 }
 
 // ============================================================================

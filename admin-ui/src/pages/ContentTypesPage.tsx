@@ -58,6 +58,10 @@ export function ContentTypesPage({ lang, user }: Props) {
   const [termSlug, setTermSlug] = useState('');
   const [termName, setTermName] = useState('');
 
+  const [pluginFieldTypes, setPluginFieldTypes] = useState<
+    { pluginSlug: string; pluginName: string; key: string; labelVi: string; labelEn: string }[]
+  >([]);
+
   const canManageTypes =
     hasPermission(user, 'content_types.manage') || hasPermission(user, 'settings.write');
   const canWriteTerms = hasPermission(user, 'content.write');
@@ -66,12 +70,28 @@ export function ContentTypesPage({ lang, user }: Props) {
 
   const loadAll = useCallback(async () => {
     try {
-      const [ctList, taxList] = await Promise.all([
+      const [ctList, taxList, caps] = await Promise.all([
         apiRequest<ContentType[]>('GET', '/api/v1/content-types'),
         apiRequest<TaxonomyRecord[]>('GET', '/api/v1/taxonomies'),
+        apiRequest<{
+          fieldTypes?: {
+            pluginSlug: string;
+            pluginName: string;
+            def: { key: string; labelVi: string; labelEn: string };
+          }[];
+        }>('GET', '/api/v1/plugins/capabilities').catch(() => ({ fieldTypes: [] })),
       ]);
       setTypes(ctList);
       setTaxonomies(taxList);
+      setPluginFieldTypes(
+        (caps.fieldTypes ?? []).map((ft) => ({
+          pluginSlug: ft.pluginSlug,
+          pluginName: ft.pluginName,
+          key: ft.def.key,
+          labelVi: ft.def.labelVi,
+          labelEn: ft.def.labelEn,
+        })),
+      );
       if (taxList.length > 0 && !selectedTaxId) {
         const first = taxList[0];
         if (first) setSelectedTaxId(first.id);
@@ -475,6 +495,18 @@ export function ContentTypesPage({ lang, user }: Props) {
                             {ft}
                           </option>
                         ))}
+                        {pluginFieldTypes.length > 0 && (
+                          <optgroup label={tr(lang, 'Trường từ Plugin WASM', 'WASM Plugin Field Types')}>
+                            {pluginFieldTypes.map((pft) => {
+                              const val = `custom:${pft.pluginSlug}:${pft.key}`;
+                              return (
+                                <option key={val} value={val}>
+                                  {pft.pluginName}: {lang === 'en' ? pft.labelEn : pft.labelVi} ({val})
+                                </option>
+                              );
+                            })}
+                          </optgroup>
+                        )}
                       </select>
                       <label className="inline-flex items-center gap-1.5 text-xs">
                         <input

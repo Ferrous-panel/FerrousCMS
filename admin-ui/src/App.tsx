@@ -26,6 +26,8 @@ import {
   AuthStateResponse,
   clearCsrfToken,
   hasPermission,
+  PluginAdminPageDef,
+  PluginCapabilitiesResponse,
   PublicUser,
   setCsrfToken,
   SetupStatusResponse,
@@ -41,6 +43,7 @@ import { LeadsPage } from './pages/LeadsPage';
 import { LoginPage } from './pages/LoginPage';
 import { MediaPage } from './pages/MediaPage';
 import { MenusPage } from './pages/MenusPage';
+import { PluginAdminPageView } from './pages/PluginAdminPageView';
 import { PluginsPage } from './pages/PluginsPage';
 import { PortfolioPage } from './pages/PortfolioPage';
 import { SecurityPage } from './pages/SecurityPage';
@@ -67,7 +70,8 @@ type NavKey =
   | 'users'
   | 'security'
   | 'settings'
-  | 'audit';
+  | 'audit'
+  | `plugin_page:${string}:${string}`;
 
 export function App() {
   const [bootLoading, setBootLoading] = useState(true);
@@ -75,6 +79,9 @@ export function App() {
   const [user, setUser] = useState<PublicUser | null>(null);
   const [requires2fa, setRequires2fa] = useState(false);
   const [activeModules, setActiveModules] = useState<string[]>(['news']);
+  const [pluginAdminPages, setPluginAdminPages] = useState<
+    { pluginSlug: string; pluginName: string; page: PluginAdminPageDef }[]
+  >([]);
   const [nav, setNav] = useState<NavKey>('dashboard');
   const [lang, setLang] = useState<UiLang>('vi');
   const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -89,6 +96,12 @@ export function App() {
       setActiveModules(ov.settings.activeModules);
     } catch {
       // keep existing module list if user lacks dashboard.read
+    }
+    try {
+      const caps = await apiRequest<PluginCapabilitiesResponse>('GET', '/api/v1/plugins/capabilities');
+      setPluginAdminPages(caps.adminPages ?? []);
+    } catch {
+      setPluginAdminPages([]);
     }
   }, []);
 
@@ -356,6 +369,36 @@ export function App() {
                 </button>
               );
             })}
+          {pluginAdminPages.length > 0 && (
+            <div className="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
+              <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                {tr(lang, 'Trang mở rộng Plugin', 'Plugin Pages')}
+              </div>
+              {pluginAdminPages.map((entry) => {
+                const key: NavKey = `plugin_page:${entry.pluginSlug}:${entry.page.slug}`;
+                const active = nav === key;
+                const label =
+                  lang === 'en'
+                    ? entry.page.titleEn || entry.page.slug
+                    : entry.page.titleVi || entry.page.slug;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setNav(key)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${
+                      active
+                        ? 'bg-orange-600 text-white'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Puzzle className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </nav>
 
         <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
@@ -427,6 +470,12 @@ export function App() {
           />
         )}
         {nav === 'audit' && <AuditLogPage lang={lang} />}
+        {nav.startsWith('plugin_page:') && (() => {
+          const parts = nav.split(':');
+          const pSlug = parts[1] ?? '';
+          const pageSlug = parts[2] ?? '';
+          return <PluginAdminPageView lang={lang} pluginSlug={pSlug} pageSlug={pageSlug} />;
+        })()}
       </main>
     </div>
   );

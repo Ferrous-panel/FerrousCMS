@@ -1043,6 +1043,9 @@ impl AppContext {
                         "date" => crate::cms_models::FieldType::Date,
                         "media" => crate::cms_models::FieldType::Media,
                         "relation" => crate::cms_models::FieldType::Relation,
+                        other if other.starts_with("custom:") => {
+                            crate::cms_models::FieldType::Custom(other.to_string())
+                        }
                         _ => crate::cms_models::FieldType::Text,
                     };
                     crate::cms_models::FieldSchema {
@@ -1070,9 +1073,14 @@ impl AppContext {
                 .await?;
         }
 
-        self.db
+        let updated = self
+            .db
             .set_plugin_approval_and_status(slug, &approved, "active")
-            .await
+            .await?;
+        self.db
+            .sync_plugin_cron_jobs(&updated.id, &approved.cron_jobs)
+            .await?;
+        Ok(updated)
     }
 
     /// Re-enables a `disabled` or `auto_disabled` plugin using its previously approved permissions,
@@ -1095,9 +1103,14 @@ impl AppContext {
             ));
         }
         let approved = rec.approved_permissions.clone();
-        self.db
+        let updated = self
+            .db
             .set_plugin_approval_and_status(&rec.slug, &approved, "active")
-            .await
+            .await?;
+        self.db
+            .sync_plugin_cron_jobs(&updated.id, &approved.cron_jobs)
+            .await?;
+        Ok(updated)
     }
 
     /// Uninstalls a plugin safely:
@@ -1212,19 +1225,30 @@ impl AppContext {
         let slug = plugin.slug.clone();
         let limits = plugin.manifest.limits.clone();
         let approved = plugin.approved_permissions.clone();
+        let http_executor: Option<std::sync::Arc<dyn ferrous_cms_plugin_host::PluginHttpExecutor>> =
+            if approved.http_outbound.is_empty() {
+                None
+            } else {
+                Some(std::sync::Arc::new(
+                    crate::plugin_extensions::SsrfGuardedPluginHttpExecutor::new(
+                        tokio::runtime::Handle::current(),
+                    ),
+                ))
+            };
 
         let join_res =
             tokio::task::spawn_blocking(move || -> Result<PluginExecutionOutput, String> {
                 let wasm_bytes = std::fs::read(&wasm_disk_path)
                     .map_err(|e| format!("failed to read wasm: {e}"))?;
                 runtime
-                    .execute_blocking(
+                    .execute_blocking_with_http(
                         &slug,
                         &wasm_bytes,
                         &limits,
                         &approved,
                         kv_snapshot,
                         fs_root,
+                        http_executor,
                         &req,
                     )
                     .map_err(|e| e.to_string())
@@ -1405,13 +1429,17 @@ impl AppContext {
         locale: &str,
     ) -> Option<String> {
         let plugin = self.db.get_plugin_by_slug(slug).await.ok().flatten()?;
-        if plugin.status != "active"
-            || !plugin
+        let block_allowed = plugin
+            .approved_permissions
+            .blocks
+            .iter()
+            .any(|b| b == block_kind)
+            || plugin
                 .approved_permissions
-                .blocks
+                .block_defs
                 .iter()
-                .any(|b| b == block_kind)
-        {
+                .any(|d| d.key == block_kind);
+        if plugin.status != "active" || !block_allowed {
             return None;
         }
         let out = self

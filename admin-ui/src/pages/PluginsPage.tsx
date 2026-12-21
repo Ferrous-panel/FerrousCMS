@@ -50,19 +50,63 @@ export function PluginsPage({ lang }: Props) {
   const [historySlug, setHistorySlug] = useState<string | null>(null);
   const [versions, setVersions] = useState<ExtensionVersionRecord[]>([]);
 
+  // Phase E3: Scheduled plugin cron job runs
+  const [cronRuns, setCronRuns] = useState<
+    {
+      pluginId: string;
+      pluginSlug: string;
+      pluginName: string;
+      jobName: string;
+      intervalSeconds: number;
+      lastRunAt: string | null;
+      nextRunAt: string;
+      lastStatus: string;
+      lastDurationMs: number;
+      lastError: string;
+    }[]
+  >([]);
+
   const loadPlugins = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await apiRequest<PluginsListResponse>('GET', '/api/v1/plugins');
+      const [res, crons] = await Promise.all([
+        apiRequest<PluginsListResponse>('GET', '/api/v1/plugins'),
+        apiRequest<typeof cronRuns>('GET', '/api/v1/plugins/cron-runs').catch(() => []),
+      ]);
       setInstalled(res.installed);
       setBundled(res.bundled);
+      setCronRuns(crons);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load plugins');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  async function triggerCron(slug: string, jobName: string) {
+    setBusySlug(`${slug}:${jobName}`);
+    setError('');
+    setNotice('');
+    try {
+      const res = await apiRequest<{ lastStatus: string; lastDurationMs: number }>(
+        'POST',
+        `/api/v1/plugins/${encodeURIComponent(slug)}/cron/${encodeURIComponent(jobName)}/run`,
+      );
+      setNotice(
+        tr(
+          lang,
+          `Đã chạy cron '${slug}:${jobName}' (${res.lastStatus}, ${res.lastDurationMs} ms).`,
+          `Executed cron '${slug}:${jobName}' (${res.lastStatus}, ${res.lastDurationMs} ms).`,
+        ),
+      );
+      await loadPlugins();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Cron trigger failed');
+    } finally {
+      setBusySlug(null);
+    }
+  }
 
   useEffect(() => {
     void loadPlugins();
@@ -853,6 +897,72 @@ export function PluginsPage({ lang }: Props) {
           </div>
         )}
       </section>
+
+      {/* Phase E3: Scheduled Plugin Cron Jobs */}
+      {cronRuns.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+            {tr(lang, 'Tác vụ định kỳ Plugin (Cron Sandbox)', 'Scheduled Plugin Cron Jobs')}
+          </h2>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-950 text-left">
+                <tr>
+                  <th className="px-3.5 py-2 font-semibold">Plugin / Job</th>
+                  <th className="px-3.5 py-2 font-semibold">{tr(lang, 'Chu kỳ', 'Interval')}</th>
+                  <th className="px-3.5 py-2 font-semibold">{tr(lang, 'Trạng thái', 'Status')}</th>
+                  <th className="px-3.5 py-2 font-semibold">{tr(lang, 'Chạy gần nhất', 'Last Run')}</th>
+                  <th className="px-3.5 py-2 font-semibold text-right">{tr(lang, 'Thao tác', 'Action')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {cronRuns.map((c) => (
+                  <tr key={`${c.pluginId}:${c.jobName}`}>
+                    <td className="px-3.5 py-2.5">
+                      <div className="font-mono font-semibold">
+                        {c.pluginSlug}:{c.jobName}
+                      </div>
+                      {c.lastError && (
+                        <div className="text-[11px] text-red-600 dark:text-red-400 truncate max-w-md">
+                          {c.lastError}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3.5 py-2.5 font-mono">{c.intervalSeconds}s</td>
+                    <td className="px-3.5 py-2.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          c.lastStatus === 'ok'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                            : c.lastStatus === 'error'
+                              ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
+                              : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {c.lastStatus}
+                        {c.lastDurationMs > 0 ? ` · ${c.lastDurationMs}ms` : ''}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-2.5 font-mono text-slate-500">
+                      {c.lastRunAt ? new Date(c.lastRunAt).toLocaleString() : '—'}
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right">
+                      <button
+                        type="button"
+                        disabled={busySlug !== null}
+                        onClick={() => void triggerCron(c.pluginSlug, c.jobName)}
+                        className="px-2.5 py-1 rounded-lg bg-orange-600 text-white font-semibold hover:bg-orange-700 cursor-pointer disabled:opacity-50"
+                      >
+                        {tr(lang, 'Chạy ngay', 'Run Now')}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Bundled Official Sample WASM Plugins */}
       <section className="space-y-3">
