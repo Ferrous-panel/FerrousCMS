@@ -1206,7 +1206,7 @@ dependencies = [
 
 [[package]]
 name = "ferrous-cms-api"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "axum-extra",
@@ -1226,7 +1226,7 @@ dependencies = [
 
 [[package]]
 name = "ferrous-cms-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1250,7 +1250,7 @@ dependencies = [
 
 [[package]]
 name = "ferrous-cms-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ammonia",
  "argon2",
@@ -1290,7 +1290,7 @@ dependencies = [
 
 [[package]]
 name = "ferrous-cms-extension-spec"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1309,28 +1309,28 @@ dependencies = [
 
 [[package]]
 name = "ferrous-cms-mod-company"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "ferrous-cms-mod-news"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "ferrous-cms-mod-portfolio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "ferrous-cms-mod-shop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "qrcode",
  "serde",
@@ -1339,7 +1339,7 @@ dependencies = [
 
 [[package]]
 name = "ferrous-cms-plugin-host"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ammonia",
  "ferrous-cms-extension-spec",
@@ -1359,7 +1359,7 @@ dependencies = [
 
 [[package]]
 name = "ferrous-cms-plugin-sdk"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1367,7 +1367,7 @@ dependencies = [
 
 [[package]]
 name = "ferrous-cms-theme"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ammonia",
  "ferrous-cms-extension-spec",
@@ -1382,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "ferrous-cms-web"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ammonia",
  "anyhow",
