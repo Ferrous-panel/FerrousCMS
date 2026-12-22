@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   History,
+  LayoutGrid,
   Monitor,
   Palette,
   RotateCcw,
@@ -28,11 +29,12 @@ import { tr, UiLang } from '../i18n';
 interface Props {
   lang: UiLang;
   user: PublicUser;
+  onOpenVisualBuilder?: (slug: string) => void;
 }
 
 type ViewportMode = 'desktop' | 'tablet' | 'mobile';
 
-export function ThemesPage({ lang, user }: Props) {
+export function ThemesPage({ lang, user, onOpenVisualBuilder }: Props) {
   const [themes, setThemes] = useState<ThemeWithState[]>([]);
   const [activeTheme, setActiveTheme] = useState('');
   const [customizing, setCustomizing] = useState<ThemeWithState | null>(null);
@@ -593,11 +595,21 @@ export function ThemesPage({ lang, user }: Props) {
                   {lang === 'en' ? t.descriptionEn : t.descriptionVi}
                 </p>
 
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                <div className="pt-3 border-t border-stone-200/70 dark:border-stone-800 flex flex-wrap items-center gap-2">
+                  {onOpenVisualBuilder && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenVisualBuilder(t.slug)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      {tr(lang, 'Thiết kế kéo thả (3D)', 'Visual Builder (3D)')}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => openCustomizer(t)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-xs font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900 text-xs font-semibold cursor-pointer"
                   >
                     <Palette className="w-3.5 h-3.5" />
                     {tr(lang, 'Tùy chỉnh & Xem trước', 'Customize & Preview')}

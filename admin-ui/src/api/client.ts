@@ -169,6 +169,7 @@ export type BlockKind =
   | 'faq'
   | 'contact_form'
   | 'plugin_block'
+  | 'scene_3d'
   | 'html';
 
 export interface ContentBlock {
@@ -987,3 +988,128 @@ export interface ExtensionVersionRecord {
   installedAt: string;
   isCurrent: boolean;
 }
+
+// ============================================================================
+// Visual Drag-and-Drop Builder & Three.js Studio Types
+// ============================================================================
+
+export type LayoutItemKind =
+  | 'scene_3d'
+  | 'hero'
+  | 'heading'
+  | 'paragraph'
+  | 'image'
+  | 'cta'
+  | 'services'
+  | 'pricing'
+  | 'faq'
+  | 'contact_form'
+  | 'quote'
+  | 'code'
+  | 'list'
+  | 'callout'
+  | 'stats'
+  | 'spacer'
+  | 'divider'
+  | 'recent_entries'
+  | 'active_modules'
+  | 'html';
+
+export interface LayoutItem {
+  id: string;
+  kind: LayoutItemKind;
+  colSpan: number;
+  align: 'left' | 'center' | 'right';
+  data: Record<string, unknown>;
+}
+
+export interface LayoutRow {
+  id: string;
+  label: string;
+  columns: 1 | 2 | 3 | 4;
+  gap: 'none' | 'sm' | 'md' | 'lg';
+  paddingY: 'none' | 'sm' | 'md' | 'lg' | 'xl';
+  background: 'transparent' | 'surface' | 'muted' | 'dark' | 'accent' | 'custom';
+  customBg: string;
+  customText: string;
+  radius: 'none' | 'sm' | 'md' | 'lg';
+  maxWidth: 'container' | 'narrow' | 'wide' | 'full';
+  hideOnDesktop: boolean;
+  hideOnTablet: boolean;
+  hideOnMobile: boolean;
+  items: LayoutItem[];
+}
+
+export interface HeaderBuilderConfig {
+  sticky: boolean;
+  showTagline: boolean;
+  showLangSwitch: boolean;
+  showThemeToggle: boolean;
+  ctaLabel: string;
+  ctaUrl: string;
+  leftWidgets: string[];
+  centerWidgets: string[];
+  rightWidgets: string[];
+}
+
+export interface FooterLinkConfig {
+  label: string;
+  url: string;
+}
+
+export interface FooterColumnConfig {
+  id: string;
+  title: string;
+  text: string;
+  links: FooterLinkConfig[];
+}
+
+export interface FooterBuilderConfig {
+  layoutStyle: 'columns' | 'minimal' | 'centered';
+  copyright: string;
+  showApiLinks: boolean;
+  columns: FooterColumnConfig[];
+}
+
+export interface VisualLayoutDoc {
+  schemaVersion: number;
+  enabled: boolean;
+  rows: LayoutRow[];
+  header?: HeaderBuilderConfig | null;
+  footer?: FooterBuilderConfig | null;
+  customCss: string;
+}
+
+export interface ThemeLayoutResponse {
+  themeSlug: string;
+  target: string;
+  isCustomSaved: boolean;
+  layout: VisualLayoutDoc;
+  updatedAt: string | null;
+}
+
+export interface LayoutPatternRecord {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  row: LayoutRow;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ThemeLayoutExportBundle {
+  schemaVersion: number;
+  themeSlug: string;
+  exportedAt: string;
+  customizerValues: Record<string, string>;
+  layouts: Record<string, VisualLayoutDoc>;
+}
+
+export interface ImportLayoutResponse {
+  ok: boolean;
+  importedTargets: string[];
+  importedCustomizerKeys: number;
+}
+

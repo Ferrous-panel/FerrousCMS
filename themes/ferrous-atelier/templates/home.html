@@ -7,6 +7,8 @@
       <p class="fa-lead">{{ lbl_not_installed_desc }}</p>
       <a class="fa-cta-pill" href="/admin">{{ lbl_open_setup }} →</a>
     </section>
+  {% elif visual_home_html %}
+    {{ visual_home_html | safe }}
   {% else %}
     <section class="fa-lookbook">
       <p class="fa-micro">{{ theme_name }} · CURATED COLLECTION</p>

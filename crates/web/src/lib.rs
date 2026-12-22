@@ -153,6 +153,66 @@ async fn render_home_for_theme(
         }
     };
 
+    // Load Visual Drag-and-Drop Builder layouts for this theme (opt-in: disabled by default)
+    let mut visual_home_html = String::new();
+    let mut visual_header_html = String::new();
+    let mut visual_footer_html = String::new();
+    let mut visual_css_parts: Vec<String> = Vec::new();
+
+    if installed {
+        if let Ok(Some(rec)) = ctx.db.get_theme_layout(&loaded.manifest.slug, "home").await {
+            if rec.enabled {
+                visual_home_html = ferrous_cms_core::layout_builder::render_visual_home_html(
+                    &rec.layout,
+                    locale.as_str(),
+                    &recent_entries,
+                    &modules,
+                );
+                if !rec.custom_css.trim().is_empty() {
+                    visual_css_parts.push(rec.custom_css);
+                }
+            }
+        }
+        if let Ok(Some(rec)) = ctx
+            .db
+            .get_theme_layout(&loaded.manifest.slug, "header")
+            .await
+        {
+            if rec.enabled {
+                visual_header_html = ferrous_cms_core::layout_builder::render_visual_header_html(
+                    &rec.layout,
+                    &settings.site_title,
+                    &settings.site_tagline,
+                    locale.as_str(),
+                    &header_menu,
+                    t(locale, "site.dark_mode"),
+                    t(locale, "site.admin_portal"),
+                );
+                if !rec.custom_css.trim().is_empty() {
+                    visual_css_parts.push(rec.custom_css);
+                }
+            }
+        }
+        if let Ok(Some(rec)) = ctx
+            .db
+            .get_theme_layout(&loaded.manifest.slug, "footer")
+            .await
+        {
+            if rec.enabled {
+                visual_footer_html = ferrous_cms_core::layout_builder::render_visual_footer_html(
+                    &rec.layout,
+                    &settings.site_title,
+                    &footer_menu,
+                    t(locale, "site.powered_by"),
+                );
+                if !rec.custom_css.trim().is_empty() {
+                    visual_css_parts.push(rec.custom_css);
+                }
+            }
+        }
+    }
+    let visual_custom_css = visual_css_parts.join("\n");
+
     let render_ctx = json!({
         "lang": locale.as_str(),
         "version": CMS_VERSION,
@@ -179,6 +239,10 @@ async fn render_home_for_theme(
         "header_menu": header_menu,
         "footer_menu": footer_menu,
         "recent_entries": recent_entries,
+        "visual_home_html": visual_home_html,
+        "visual_header_html": visual_header_html,
+        "visual_footer_html": visual_footer_html,
+        "visual_custom_css": visual_custom_css,
         "lbl_not_installed_title": t(locale, "site.not_installed_title"),
         "lbl_not_installed_desc": t(locale, "site.not_installed_desc"),
         "lbl_open_setup": t(locale, "site.open_setup"),
@@ -322,6 +386,48 @@ async fn render_entry_page(
         }
     }
 
+    let mut visual_header_html = String::new();
+    let mut visual_footer_html = String::new();
+    let mut visual_css_parts: Vec<String> = Vec::new();
+    if let Ok(Some(rec)) = ctx
+        .db
+        .get_theme_layout(&loaded.manifest.slug, "header")
+        .await
+    {
+        if rec.enabled {
+            visual_header_html = ferrous_cms_core::layout_builder::render_visual_header_html(
+                &rec.layout,
+                &settings.site_title,
+                &settings.site_tagline,
+                locale.as_str(),
+                &header_menu,
+                t(locale, "site.dark_mode"),
+                t(locale, "site.admin_portal"),
+            );
+            if !rec.custom_css.trim().is_empty() {
+                visual_css_parts.push(rec.custom_css);
+            }
+        }
+    }
+    if let Ok(Some(rec)) = ctx
+        .db
+        .get_theme_layout(&loaded.manifest.slug, "footer")
+        .await
+    {
+        if rec.enabled {
+            visual_footer_html = ferrous_cms_core::layout_builder::render_visual_footer_html(
+                &rec.layout,
+                &settings.site_title,
+                &footer_menu,
+                t(locale, "site.powered_by"),
+            );
+            if !rec.custom_css.trim().is_empty() {
+                visual_css_parts.push(rec.custom_css);
+            }
+        }
+    }
+    let visual_custom_css = visual_css_parts.join("\n");
+
     let render_ctx = json!({
         "lang": locale.as_str(),
         "site_title": settings.site_title,
@@ -344,6 +450,9 @@ async fn render_entry_page(
         "entry": rendered_entry,
         "header_menu": header_menu,
         "footer_menu": footer_menu,
+        "visual_header_html": visual_header_html,
+        "visual_footer_html": visual_footer_html,
+        "visual_custom_css": visual_custom_css,
         "lbl_admin": t(locale, "site.admin_portal"),
         "lbl_powered_by": t(locale, "site.powered_by"),
         "lbl_dark_mode": t(locale, "site.dark_mode"),
@@ -668,6 +777,37 @@ async fn get_favicon_svg() -> Response {
     resp
 }
 
+async fn get_three_scene_js() -> Response {
+    let body = AdminUiAssets::get("three-scene.js")
+        .map(|f| f.data.into_owned())
+        .unwrap_or_else(|| b"/* FerrousCMS Three.js runtime not yet built */\n".to_vec());
+    let mut resp = Response::new(axum::body::Body::from(body));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/javascript; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=3600"),
+    );
+    resp
+}
+
+async fn get_visual_builder_css() -> Response {
+    let mut resp = Response::new(axum::body::Body::from(
+        ferrous_cms_core::layout_builder::VISUAL_BUILDER_CSS,
+    ));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/css; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=3600"),
+    );
+    resp
+}
+
 async fn handle_plugin_extension_route(
     State(ctx): State<AppContext>,
     Path((slug, subpath)): Path<(String, String)>,
@@ -775,6 +915,8 @@ pub fn build_app_router(ctx: AppContext) -> Router {
             "/static/modules.js",
             get(modules_ssr::get_public_modules_js),
         )
+        .route("/static/three-scene.js", get(get_three_scene_js))
+        .route("/static/visual-builder.css", get(get_visual_builder_css))
         // Phase 5 sandboxed WASM plugin extension routes (strict 256 KiB payload cap)
         .merge(plugin_ext_router)
         .route(

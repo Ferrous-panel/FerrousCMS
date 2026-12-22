@@ -109,6 +109,19 @@
       </figure>
     {% elif blk.kind == "plugin_block" %}
       <div class="fc-plugin-block">{{ blk.data.renderedHtml | default('') | sanitize_html }}</div>
+    {% elif blk.kind == "scene_3d" %}
+      <section class="fc-scene3d-wrap" data-fc-scene3d="1" data-preset="{{ blk.data.preset | default('metallic_torus') }}" data-primary="{{ blk.data.primaryColor | default('#EA580C') }}" data-accent="{{ blk.data.accentColor | default('#F59E0B') }}" data-bg="{{ blk.data.bgColor | default('#111318') }}" data-speed="{{ blk.data.speed | default(0.6) }}" data-wireframe="{% if blk.data.wireframe %}1{% else %}0{% endif %}" data-interactive="{% if blk.data.interactive is defined and not blk.data.interactive %}0{% else %}1{% endif %}" style="min-height:{{ blk.data.height | default(420) }}px;background:{{ blk.data.bgColor | default('#111318') }};">
+        <canvas class="fc-scene3d-canvas" aria-hidden="true"></canvas>
+        {% if blk.data.kicker or blk.data.title or blk.data.subtitle or blk.data.ctaLabel %}
+        <div class="fc-scene3d-overlay">
+          {% if blk.data.kicker %}<p class="fc-scene3d-kicker">{{ blk.data.kicker }}</p>{% endif %}
+          {% if blk.data.title %}<h2 class="fc-scene3d-title">{{ blk.data.title }}</h2>{% endif %}
+          {% if blk.data.subtitle %}<p class="fc-scene3d-sub">{{ blk.data.subtitle }}</p>{% endif %}
+          {% if blk.data.ctaLabel and blk.data.ctaUrl %}<a class="fc-scene3d-cta" href="{{ blk.data.ctaUrl }}">{{ blk.data.ctaLabel }} →</a>{% endif %}
+        </div>
+        {% endif %}
+        {% if blk.data.interactive is not defined or blk.data.interactive %}<span class="fc-scene3d-hint" aria-hidden="true">3D · Drag</span>{% endif %}
+      </section>
     {% elif blk.kind == "html" %}
       <div class="fc-rich-html">{{ blk.data.html | default('') | sanitize_html }}</div>
     {% endif %}

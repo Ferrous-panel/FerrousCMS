@@ -419,3 +419,340 @@ pub async fn uninstall_theme(
         active_theme: settings.active_theme,
     }))
 }
+
+// ============================================================================
+// Visual Drag-and-Drop Layout Builder & Reusable Patterns API
+// ============================================================================
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeLayoutResponse {
+    pub theme_slug: String,
+    pub target: String,
+    pub is_custom_saved: bool,
+    pub layout: ferrous_cms_core::layout_builder::VisualLayoutDoc,
+    pub updated_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateLayoutPatternRequest {
+    pub name: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub description: String,
+    pub row: ferrous_cms_core::layout_builder::LayoutRow,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutPatternsResponse {
+    pub items: Vec<ferrous_cms_core::layout_builder::LayoutPatternRecord>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportLayoutResponse {
+    pub ok: bool,
+    pub imported_targets: Vec<String>,
+    pub imported_customizer_keys: usize,
+}
+
+pub async fn get_theme_layout(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    Path((slug, target)): Path<(String, String)>,
+) -> Result<Json<ThemeLayoutResponse>, ApiError> {
+    auth.require_any_permission(&["themes.manage", "settings.read", "settings.write"])?;
+    let clean_target = ferrous_cms_core::layout_builder::validate_layout_target(&target)?;
+    let data_dir = ctx.config.data_dir.clone();
+    let slug_c = slug.clone();
+    let loaded = tokio::task::spawn_blocking(move || load_theme(&data_dir, &slug_c))
+        .await
+        .map_err(|_| CoreError::Internal("load theme failed".into()))?
+        .map_err(map_theme_err)?;
+
+    let existing = ctx
+        .db
+        .get_theme_layout(&loaded.manifest.slug, &clean_target)
+        .await?;
+
+    match existing {
+        Some(rec) => Ok(Json(ThemeLayoutResponse {
+            theme_slug: rec.theme_slug,
+            target: rec.target,
+            is_custom_saved: true,
+            layout: rec.layout,
+            updated_at: Some(rec.updated_at),
+        })),
+        None => Ok(Json(ThemeLayoutResponse {
+            theme_slug: loaded.manifest.slug,
+            target: clean_target.clone(),
+            is_custom_saved: false,
+            layout: ferrous_cms_core::layout_builder::default_starter_layout(&clean_target),
+            updated_at: None,
+        })),
+    }
+}
+
+pub async fn put_theme_layout(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path((slug, target)): Path<(String, String)>,
+    Json(doc): Json<ferrous_cms_core::layout_builder::VisualLayoutDoc>,
+) -> Result<Json<ThemeLayoutResponse>, ApiError> {
+    auth.require_any_permission(&["themes.manage", "settings.write"])?;
+    let clean_target = ferrous_cms_core::layout_builder::validate_layout_target(&target)?;
+    let data_dir = ctx.config.data_dir.clone();
+    let slug_c = slug.clone();
+    let loaded = tokio::task::spawn_blocking(move || load_theme(&data_dir, &slug_c))
+        .await
+        .map_err(|_| CoreError::Internal("load theme failed".into()))?
+        .map_err(map_theme_err)?;
+
+    let saved = ctx
+        .db
+        .save_theme_layout(
+            &loaded.manifest.slug,
+            &clean_target,
+            &doc,
+            Some(&auth.user.id),
+        )
+        .await?;
+
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "theme.layout.updated",
+            "theme_layout",
+            &format!("{}:{}", loaded.manifest.slug, clean_target),
+            json!({
+                "enabled": saved.enabled,
+                "rows": saved.layout.rows.len(),
+                "hasCustomCss": !saved.custom_css.trim().is_empty(),
+            }),
+        )
+        .await?;
+
+    Ok(Json(ThemeLayoutResponse {
+        theme_slug: saved.theme_slug,
+        target: saved.target,
+        is_custom_saved: true,
+        layout: saved.layout,
+        updated_at: Some(saved.updated_at),
+    }))
+}
+
+pub async fn delete_theme_layout(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path((slug, target)): Path<(String, String)>,
+) -> Result<Json<ThemeLayoutResponse>, ApiError> {
+    auth.require_any_permission(&["themes.manage", "settings.write"])?;
+    let clean_target = ferrous_cms_core::layout_builder::validate_layout_target(&target)?;
+    let data_dir = ctx.config.data_dir.clone();
+    let slug_c = slug.clone();
+    let loaded = tokio::task::spawn_blocking(move || load_theme(&data_dir, &slug_c))
+        .await
+        .map_err(|_| CoreError::Internal("load theme failed".into()))?
+        .map_err(map_theme_err)?;
+
+    ctx.db
+        .delete_theme_layout(&loaded.manifest.slug, &clean_target)
+        .await?;
+
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "theme.layout.reset",
+            "theme_layout",
+            &format!("{}:{}", loaded.manifest.slug, clean_target),
+            json!({}),
+        )
+        .await?;
+
+    Ok(Json(ThemeLayoutResponse {
+        theme_slug: loaded.manifest.slug,
+        target: clean_target.clone(),
+        is_custom_saved: false,
+        layout: ferrous_cms_core::layout_builder::default_starter_layout(&clean_target),
+        updated_at: None,
+    }))
+}
+
+pub async fn export_theme_layouts(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    Path(slug): Path<String>,
+) -> Result<Json<ferrous_cms_core::layout_builder::ThemeLayoutExportBundle>, ApiError> {
+    auth.require_any_permission(&["themes.manage", "settings.read", "settings.write"])?;
+    let data_dir = ctx.config.data_dir.clone();
+    let slug_c = slug.clone();
+    let loaded = tokio::task::spawn_blocking(move || load_theme(&data_dir, &slug_c))
+        .await
+        .map_err(|_| CoreError::Internal("load theme failed".into()))?
+        .map_err(map_theme_err)?;
+
+    let saved_vals = ctx
+        .db
+        .get_theme_customizer_values(&loaded.manifest.slug)
+        .await?;
+    let effective = resolve_effective_values(&loaded.effective_customizer, &saved_vals, None);
+    let stored_layouts = ctx.db.list_theme_layouts(&loaded.manifest.slug).await?;
+    let mut layouts = BTreeMap::new();
+    for rec in stored_layouts {
+        layouts.insert(rec.target, rec.layout);
+    }
+
+    Ok(Json(
+        ferrous_cms_core::layout_builder::ThemeLayoutExportBundle {
+            schema_version: 1,
+            theme_slug: loaded.manifest.slug,
+            exported_at: chrono::Utc::now(),
+            customizer_values: effective,
+            layouts,
+        },
+    ))
+}
+
+pub async fn import_theme_layouts(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path(slug): Path<String>,
+    Json(bundle): Json<ferrous_cms_core::layout_builder::ThemeLayoutExportBundle>,
+) -> Result<Json<ImportLayoutResponse>, ApiError> {
+    auth.require_any_permission(&["themes.manage", "settings.write"])?;
+    let data_dir = ctx.config.data_dir.clone();
+    let slug_c = slug.clone();
+    let loaded = tokio::task::spawn_blocking(move || load_theme(&data_dir, &slug_c))
+        .await
+        .map_err(|_| CoreError::Internal("load theme failed".into()))?
+        .map_err(map_theme_err)?;
+
+    let mut imported_customizer_keys = 0_usize;
+    if !bundle.customizer_values.is_empty() {
+        let validated =
+            validate_customizer_values(&loaded.effective_customizer, &bundle.customizer_values)
+                .map_err(map_theme_err)?;
+        imported_customizer_keys = validated.len();
+        ctx.db
+            .save_theme_customizer_values(&loaded.manifest.slug, &validated, Some(&auth.user.id))
+            .await?;
+    }
+
+    let mut imported_targets = Vec::new();
+    for (target, doc) in bundle.layouts.iter().take(12) {
+        let saved = ctx
+            .db
+            .save_theme_layout(&loaded.manifest.slug, target, doc, Some(&auth.user.id))
+            .await?;
+        imported_targets.push(saved.target);
+    }
+
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "theme.layout.imported",
+            "theme",
+            &loaded.manifest.slug,
+            json!({
+                "targets": imported_targets,
+                "customizerKeys": imported_customizer_keys,
+            }),
+        )
+        .await?;
+
+    Ok(Json(ImportLayoutResponse {
+        ok: true,
+        imported_targets,
+        imported_customizer_keys,
+    }))
+}
+
+pub async fn list_layout_patterns(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+) -> Result<Json<LayoutPatternsResponse>, ApiError> {
+    auth.require_any_permission(&[
+        "themes.manage",
+        "settings.read",
+        "settings.write",
+        "content.read",
+    ])?;
+    let items = ctx.db.list_layout_patterns().await?;
+    Ok(Json(LayoutPatternsResponse { items }))
+}
+
+pub async fn create_layout_pattern(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<CreateLayoutPatternRequest>,
+) -> Result<
+    (
+        StatusCode,
+        Json<ferrous_cms_core::layout_builder::LayoutPatternRecord>,
+    ),
+    ApiError,
+> {
+    auth.require_any_permission(&["themes.manage", "settings.write"])?;
+    let created = ctx
+        .db
+        .create_layout_pattern(
+            &req.name,
+            &req.category,
+            &req.description,
+            &req.row,
+            Some(&auth.user.id),
+        )
+        .await?;
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "layout_pattern.created",
+            "layout_pattern",
+            &created.id,
+            json!({ "name": created.name, "category": created.category }),
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+pub async fn delete_layout_pattern(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    auth.require_any_permission(&["themes.manage", "settings.write"])?;
+    let removed = ctx.db.delete_layout_pattern(&id).await?;
+    if !removed {
+        return Err(ApiError::from(CoreError::NotFound(
+            "layout pattern not found".to_string(),
+        )));
+    }
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "layout_pattern.deleted",
+            "layout_pattern",
+            &id,
+            json!({}),
+        )
+        .await?;
+    Ok(Json(json!({ "ok": true, "id": id })))
+}

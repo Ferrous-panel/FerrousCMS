@@ -2,7 +2,119 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ==========================================================================
+   FerrousCMS — "Forged Editorial Studio" Design System
+   Warm Stone-Ivory Light Mode  ·  Obsidian Carbon Dark Mode  ·  Forged Copper
+   ========================================================================== */
+
 :root {
+  --fc-canvas: #f5f3ee;
+  --fc-surface: #ffffff;
+  --fc-surface-muted: #ece8e0;
+  --fc-border: #e2dcd2;
+  --fc-border-strong: #cfc7ba;
+  --fc-ink: #161513;
+  --fc-ink-muted: #5d5850;
+  --fc-accent: #d94e14;
+  --fc-accent-hover: #b83f0d;
+  --fc-accent-soft: rgba(217, 78, 20, 0.1);
+}
+
+.dark {
+  --fc-canvas: #0d0f12;
+  --fc-surface: #15181e;
+  --fc-surface-muted: #1c2028;
+  --fc-border: #252a34;
+  --fc-border-strong: #353c4a;
+  --fc-ink: #f2f0ec;
+  --fc-ink-muted: #9b978e;
   --fc-accent: #ea580c;
-  --fc-accent-hover: #c2410c;
+  --fc-accent-hover: #f97316;
+  --fc-accent-soft: rgba(234, 88, 12, 0.14);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--fc-canvas);
+    color: var(--fc-ink);
+    font-family:
+      'Inter',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      'Helvetica Neue',
+      sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.02em;
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--fc-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Studio Surfaces */
+.fc-surface {
+  background-color: var(--fc-surface);
+  border: 1px solid var(--fc-border);
+}
+
+.fc-surface-muted {
+  background-color: var(--fc-surface-muted);
+  border: 1px solid var(--fc-border);
+}
+
+.fc-canvas-bg {
+  background-color: var(--fc-canvas);
+}
+
+/* Visual Drag-and-Drop Builder feedback */
+.fc-drop-target {
+  border-color: var(--fc-accent) !important;
+  box-shadow: 0 0 0 2px var(--fc-accent-soft);
+}
+
+.fc-drag-chip {
+  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.fc-drag-chip:hover {
+  border-color: var(--fc-accent);
+  transform: translateY(-1px);
+}
+
+.fc-drag-chip:active {
+  transform: scale(0.98);
+}
+
+/* Subtle custom scrollbars for studio panels */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 102, 0.28);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 113, 102, 0.48);
 }

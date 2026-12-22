@@ -19,6 +19,8 @@
   {% if seo_json_ld %}<script type="application/ld+json">{{ seo_json_ld | safe }}</script>{% endif %}
   <link rel="stylesheet" href="/themes/{{ theme_slug }}/assets/theme.css" />
   <link rel="stylesheet" href="/themes/{{ theme_slug }}/tokens.css{{ preview_query | default('') }}" />
+  <link rel="stylesheet" href="/static/visual-builder.css" />
+  {% if visual_custom_css %}<style>{{ visual_custom_css | safe }}</style>{% endif %}
 </head>
 <body class="fa-body fa-header-{{ theme.header_style | default('classic') }}">
   <a class="fa-skip" href="#main-content">{% if lang == "en" %}Skip to storefront{% else %}Chuyển đến nội dung{% endif %}</a>
@@ -33,6 +35,9 @@
   <div class="fa-announce">{{ theme.announcement_bar }}</div>
   {% endif %}
 
+  {% if visual_header_html %}
+    {{ visual_header_html | safe }}
+  {% else %}
   <header class="fa-header">
     <div class="fa-container fa-header-inner">
       <a class="fa-brand" href="/?lang={{ lang }}">{{ site_title }}</a>
@@ -50,11 +55,15 @@
       </div>
     </div>
   </header>
+  {% endif %}
 
   <main id="main-content" class="fa-container fa-main">
     {% block content %}{% endblock %}
   </main>
 
+  {% if visual_footer_html %}
+    {{ visual_footer_html | safe }}
+  {% else %}
   <footer class="fa-footer">
     <div class="fa-container fa-footer-inner">
       <div>
@@ -70,7 +79,9 @@
       </div>
     </div>
   </footer>
+  {% endif %}
   <script src="/themes/{{ theme_slug }}/assets/theme.js" defer></script>
   <script src="/static/modules.js" defer></script>
+  <script src="/static/three-scene.js" defer></script>
 </body>
 </html>

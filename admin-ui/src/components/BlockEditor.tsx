@@ -2,10 +2,16 @@ import { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Box,
+  ChevronDown,
+  ChevronRight,
+  Copy,
   GripVertical,
   Image as ImageIcon,
   Plus,
+  Redo2,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -16,6 +22,8 @@ import {
   PluginCapabilitiesResponse,
 } from '../api/client';
 import { tr, UiLang } from '../i18n';
+import { SCENE_3D_PRESETS, Scene3DPreset } from '../lib/threeEngine';
+import { ThreeSceneCanvas } from './ThreeSceneCanvas';
 
 interface Props {
   lang: UiLang;
@@ -24,7 +32,8 @@ interface Props {
   onChange: (next: ContentBlock[]) => void;
 }
 
-const BLOCK_CATALOG: { kind: BlockKind; labelVi: string; labelEn: string }[] = [
+const BLOCK_CATALOG: { kind: BlockKind; labelVi: string; labelEn: string; highlight?: boolean }[] = [
+  { kind: 'scene_3d', labelVi: 'Khung 3D (Three.js)', labelEn: '3D Scene (Three.js)', highlight: true },
   { kind: 'heading', labelVi: 'Tiêu đề', labelEn: 'Heading' },
   { kind: 'paragraph', labelVi: 'Đoạn văn', labelEn: 'Paragraph' },
   { kind: 'image', labelVi: 'Hình ảnh', labelEn: 'Image' },
@@ -42,9 +51,33 @@ const BLOCK_CATALOG: { kind: BlockKind; labelVi: string; labelEn: string }[] = [
   { kind: 'html', labelVi: 'HTML an toàn', labelEn: 'Safe HTML' },
 ];
 
+function nextBlockId(): string {
+  return `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
 function createDefaultBlock(kind: BlockKind): ContentBlock {
-  const id = `blk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const id = nextBlockId();
   switch (kind) {
+    case 'scene_3d':
+      return {
+        id,
+        kind,
+        data: {
+          preset: 'metallic_torus',
+          primaryColor: '#D94E14',
+          accentColor: '#F59E0B',
+          bgColor: '#111318',
+          height: 380,
+          speed: 0.6,
+          wireframe: false,
+          interactive: true,
+          kicker: 'THREE.JS · INTERACTIVE 3D',
+          title: 'Khung hiển thị 3D tương tác',
+          subtitle: 'Kéo chuột trực tiếp để xoay khối 3D thời gian thực.',
+          ctaLabel: '',
+          ctaUrl: '',
+        },
+      };
     case 'heading':
       return { id, kind, data: { level: 2, text: '' } };
     case 'paragraph':
@@ -117,6 +150,11 @@ function createDefaultBlock(kind: BlockKind): ContentBlock {
 
 export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragPaletteKind, setDragPaletteKind] = useState<BlockKind | null>(null);
+  const [overIndex, setOverIndex] = useState<number | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [past, setPast] = useState<ContentBlock[][]>([]);
+  const [future, setFuture] = useState<ContentBlock[][]>([]);
   const [mediaPickerFor, setMediaPickerFor] = useState<number | null>(null);
   const [pluginBlocks, setPluginBlocks] = useState<PluginBlockCapability[]>([]);
 
@@ -134,8 +172,52 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
     };
   }, []);
 
-  function addBlock(kind: BlockKind) {
-    onChange([...blocks, createDefaultBlock(kind)]);
+  function commit(next: ContentBlock[]) {
+    setPast((prev) => [...prev.slice(-24), blocks]);
+    setFuture([]);
+    onChange(next);
+  }
+
+  function undo() {
+    if (past.length === 0) return;
+    const prev = past[past.length - 1];
+    if (!prev) return;
+    setPast((p) => p.slice(0, -1));
+    setFuture((f) => [blocks, ...f.slice(0, 24)]);
+    onChange(prev);
+  }
+
+  function redo() {
+    if (future.length === 0) return;
+    const next = future[0];
+    if (!next) return;
+    setFuture((f) => f.slice(1));
+    setPast((p) => [...p.slice(-24), blocks]);
+    onChange(next);
+  }
+
+  function addBlock(kind: BlockKind, insertAt?: number) {
+    const created = createDefaultBlock(kind);
+    if (typeof insertAt === 'number') {
+      const next = [...blocks];
+      next.splice(insertAt, 0, created);
+      commit(next);
+    } else {
+      commit([...blocks, created]);
+    }
+  }
+
+  function duplicateBlock(index: number) {
+    const src = blocks[index];
+    if (!src) return;
+    const clone: ContentBlock = {
+      id: nextBlockId(),
+      kind: src.kind,
+      data: JSON.parse(JSON.stringify(src.data)) as Record<string, unknown>,
+    };
+    const next = [...blocks];
+    next.splice(index + 1, 0, clone);
+    commit(next);
   }
 
   function updateBlockData(index: number, patch: Record<string, unknown>) {
@@ -150,11 +232,11 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
     const [item] = next.splice(from, 1);
     if (!item) return;
     next.splice(to, 0, item);
-    onChange(next);
+    commit(next);
   }
 
   function removeBlock(index: number) {
-    onChange(blocks.filter((_, i) => i !== index));
+    commit(blocks.filter((_, i) => i !== index));
   }
 
   function applyMedia(index: number, m: MediaItem) {
@@ -171,49 +253,148 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-        <span className="text-xs font-semibold text-slate-500 mr-1">
-          {tr(lang, 'Thêm block:', 'Add block:')}
-        </span>
-        {BLOCK_CATALOG.map((item) => (
-          <button
-            key={item.kind}
-            type="button"
-            onClick={() => addBlock(item.kind)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:border-orange-500 cursor-pointer"
-          >
-            <Plus className="w-3 h-3 text-orange-600" />
-            {lang === 'en' ? item.labelEn : item.labelVi}
-          </button>
-        ))}
+      <div className="p-3 rounded-xl fc-surface-muted space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-stone-600 dark:text-stone-300">
+            {tr(
+              lang,
+              'Kéo hoặc bấm để thêm block nội dung (hỗ trợ Three.js 3D):',
+              'Drag or click to add content blocks (including Three.js 3D):',
+            )}
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={past.length === 0}
+              title={tr(lang, 'Hoàn tác', 'Undo')}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs fc-surface disabled:opacity-35 cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={future.length === 0}
+              title={tr(lang, 'Làm lại', 'Redo')}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs fc-surface disabled:opacity-35 cursor-pointer"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {BLOCK_CATALOG.map((item) => (
+            <button
+              key={item.kind}
+              type="button"
+              draggable
+              onDragStart={(e) => {
+                setDragPaletteKind(item.kind);
+                setDragIndex(null);
+                e.dataTransfer.effectAllowed = 'copy';
+              }}
+              onDragEnd={() => {
+                setDragPaletteKind(null);
+                setOverIndex(null);
+              }}
+              onClick={() => addBlock(item.kind)}
+              className={`fc-drag-chip inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium cursor-grab active:cursor-grabbing ${
+                item.highlight
+                  ? 'bg-orange-600 text-white border border-orange-600 hover:bg-orange-700'
+                  : 'fc-surface text-stone-800 dark:text-stone-200'
+              }`}
+            >
+              {item.highlight ? (
+                <Box className="w-3.5 h-3.5" />
+              ) : (
+                <Plus className="w-3 h-3 text-orange-600 dark:text-orange-400" />
+              )}
+              {lang === 'en' ? item.labelEn : item.labelVi}
+            </button>
+          ))}
+        </div>
       </div>
 
       {blocks.length === 0 && (
-        <div className="p-6 text-center text-sm text-slate-500 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl">
+        <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (dragPaletteKind) {
+              addBlock(dragPaletteKind);
+              setDragPaletteKind(null);
+            }
+          }}
+          className={`p-8 text-center text-sm text-stone-500 border-2 border-dashed rounded-xl transition ${
+            dragPaletteKind
+              ? 'border-orange-500 bg-orange-500/5'
+              : 'border-stone-300 dark:border-stone-700'
+          }`}
+        >
           {tr(
             lang,
-            'Chưa có block nào. Bấm các nút phía trên để bắt đầu soạn nội dung và kéo thả để sắp xếp.',
-            'No blocks yet. Click any block button above to start composing and drag to reorder.',
+            'Kéo một block từ thanh trên thả vào đây hoặc bấm trực tiếp để bắt đầu soạn nội dung.',
+            'Drag any block from above and drop here, or click to start composing.',
           )}
         </div>
       )}
 
       <div className="space-y-3">
-        {blocks.map((blk, idx) => (
+        {blocks.map((blk, idx) => {
+          const isCollapsed = Boolean(collapsed[blk.id]);
+          const isDropTarget = overIndex === idx;
+          return (
           <div
             key={blk.id}
             draggable
-            onDragStart={() => setDragIndex(idx)}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={() => {
-              if (dragIndex !== null) moveBlock(dragIndex, idx);
-              setDragIndex(null);
+            onDragStart={() => {
+              setDragIndex(idx);
+              setDragPaletteKind(null);
             }}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5"
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (overIndex !== idx) setOverIndex(idx);
+            }}
+            onDragLeave={() => {
+              if (overIndex === idx) setOverIndex(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragPaletteKind) {
+                addBlock(dragPaletteKind, idx);
+                setDragPaletteKind(null);
+              } else if (dragIndex !== null) {
+                moveBlock(dragIndex, idx);
+              }
+              setDragIndex(null);
+              setOverIndex(null);
+            }}
+            onDragEnd={() => {
+              setDragIndex(null);
+              setOverIndex(null);
+            }}
+            className={`rounded-xl fc-surface p-3.5 space-y-2.5 transition ${
+              isDropTarget ? 'fc-drop-target' : ''
+            }`}
           >
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wide text-orange-600">
-                <GripVertical className="w-4 h-4 text-slate-400 cursor-grab" />
+            <div className="flex items-center justify-between gap-2 border-b border-stone-200/70 dark:border-stone-800 pb-2">
+              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wide text-orange-600 dark:text-orange-400">
+                <GripVertical className="w-4 h-4 text-stone-400 cursor-grab" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollapsed((prev) => ({ ...prev, [blk.id]: !prev[blk.id] }))
+                  }
+                  className="text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer"
+                  aria-label="Toggle collapse"
+                >
+                  {isCollapsed ? (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
                 <span>
                   #{idx + 1} · {blk.kind}
                 </span>
@@ -221,10 +402,19 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
+                  onClick={() => duplicateBlock(idx)}
+                  aria-label="Duplicate block"
+                  title={tr(lang, 'Nhân bản block', 'Duplicate block')}
+                  className="p-1 rounded border border-stone-200 dark:border-stone-700 hover:border-orange-500 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => moveBlock(idx, idx - 1)}
                   disabled={idx === 0}
                   aria-label="Move up"
-                  className="p-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-30 cursor-pointer"
+                  className="p-1 rounded border border-stone-200 dark:border-stone-700 disabled:opacity-30 cursor-pointer"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
                 </button>
@@ -233,7 +423,7 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
                   onClick={() => moveBlock(idx, idx + 1)}
                   disabled={idx === blocks.length - 1}
                   aria-label="Move down"
-                  className="p-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-30 cursor-pointer"
+                  className="p-1 rounded border border-stone-200 dark:border-stone-700 disabled:opacity-30 cursor-pointer"
                 >
                   <ArrowDown className="w-3.5 h-3.5" />
                 </button>
@@ -241,13 +431,15 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
                   type="button"
                   onClick={() => removeBlock(idx)}
                   aria-label="Delete block"
-                  className="p-1 rounded border border-slate-200 dark:border-slate-700 text-red-600 cursor-pointer"
+                  className="p-1 rounded border border-stone-200 dark:border-stone-700 text-red-600 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
 
+            {!isCollapsed && (
+              <>
             {blk.kind === 'heading' && (
               <div className="flex gap-2">
                 <select
@@ -909,15 +1101,190 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
               );
             })()}
 
+            {blk.kind === 'scene_3d' && (() => {
+              const preset = (String(blk.data.preset ?? 'metallic_torus') as Scene3DPreset);
+              const primaryColor = String(blk.data.primaryColor ?? '#D94E14');
+              const accentColor = String(blk.data.accentColor ?? '#F59E0B');
+              const bgColor = String(blk.data.bgColor ?? '#111318');
+              const height = Number(blk.data.height ?? 380);
+              const speed = Number(blk.data.speed ?? 0.6);
+              const wireframe = Boolean(blk.data.wireframe);
+              const interactive = blk.data.interactive !== false;
+              return (
+                <div className="space-y-3">
+                  <div className="relative rounded-xl overflow-hidden border border-stone-200 dark:border-stone-800">
+                    <ThreeSceneCanvas
+                      preset={preset}
+                      primaryColor={primaryColor}
+                      accentColor={accentColor}
+                      bgColor={bgColor}
+                      speed={speed}
+                      wireframe={wireframe}
+                      interactive={interactive}
+                      height={220}
+                    />
+                    <div className="absolute bottom-2.5 left-3 right-3 pointer-events-none flex items-end justify-between gap-2">
+                      <div className="bg-black/55 backdrop-blur-xs text-stone-100 px-3 py-1.5 rounded-lg max-w-md">
+                        {String(blk.data.kicker ?? '') && (
+                          <div className="text-[10px] font-mono uppercase tracking-widest text-orange-400">
+                            {String(blk.data.kicker)}
+                          </div>
+                        )}
+                        <div className="text-xs font-semibold truncate">
+                          {String(blk.data.title ?? '') || tr(lang, 'Xem trước Three.js 3D', 'Three.js 3D Preview')}
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-black/60 text-stone-200 border border-white/15">
+                        WebGL Live
+                      </span>
+                    </div>
+                  </div>
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                    <label className="block space-y-1 sm:col-span-2">
+                      <span className="text-stone-500 font-medium">{tr(lang, 'Mẫu cảnh 3D (Preset)', '3D Scene Preset')}</span>
+                      <select
+                        value={preset}
+                        onChange={(e) => updateBlockData(idx, { preset: e.target.value })}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+                      >
+                        {SCENE_3D_PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {lang === 'en' ? p.labelEn : p.labelVi}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-stone-500 font-medium">{tr(lang, 'Chiều cao (px)', 'Height (px)')}</span>
+                      <input
+                        type="number"
+                        min={180}
+                        max={760}
+                        step={20}
+                        value={height}
+                        onChange={(e) => updateBlockData(idx, { height: Number(e.target.value) })}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent text-xs font-mono"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-stone-500 font-medium">{tr(lang, 'Tốc độ xoay', 'Rotation Speed')} ({speed.toFixed(1)}x)</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={2.5}
+                        step={0.1}
+                        value={speed}
+                        onChange={(e) => updateBlockData(idx, { speed: Number(e.target.value) })}
+                        className="w-full accent-orange-600"
+                      />
+                    </label>
+                  </div>
+                  <div className="grid sm:grid-cols-3 gap-2.5 text-xs">
+                    <label className="flex items-center gap-2 p-2 rounded-lg border border-stone-200 dark:border-stone-800">
+                      <input
+                        type="color"
+                        value={primaryColor}
+                        onChange={(e) => updateBlockData(idx, { primaryColor: e.target.value })}
+                        className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-stone-500">{tr(lang, 'Màu vật liệu chính', 'Primary Material')}</div>
+                        <div className="font-mono text-[11px]">{primaryColor}</div>
+                      </div>
+                    </label>
+                    <label className="flex items-center gap-2 p-2 rounded-lg border border-stone-200 dark:border-stone-800">
+                      <input
+                        type="color"
+                        value={accentColor}
+                        onChange={(e) => updateBlockData(idx, { accentColor: e.target.value })}
+                        className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-stone-500">{tr(lang, 'Màu viền / hạt sáng', 'Accent / Rim')}</div>
+                        <div className="font-mono text-[11px]">{accentColor}</div>
+                      </div>
+                    </label>
+                    <label className="flex items-center gap-2 p-2 rounded-lg border border-stone-200 dark:border-stone-800">
+                      <input
+                        type="color"
+                        value={bgColor}
+                        onChange={(e) => updateBlockData(idx, { bgColor: e.target.value })}
+                        className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-stone-500">{tr(lang, 'Màu nền sân khấu', 'Stage Background')}</div>
+                        <div className="font-mono text-[11px]">{bgColor}</div>
+                      </div>
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-4 text-xs">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={wireframe}
+                        onChange={(e) => updateBlockData(idx, { wireframe: e.target.checked })}
+                      />
+                      <span>{tr(lang, 'Hiển thị khung dây (Wireframe)', 'Wireframe mode')}</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={interactive}
+                        onChange={(e) => updateBlockData(idx, { interactive: e.target.checked })}
+                      />
+                      <span>{tr(lang, 'Cho phép kéo chuột xoay 3D', 'Allow pointer-drag orbit')}</span>
+                    </label>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-2 text-xs">
+                    <input
+                      type="text"
+                      value={String(blk.data.kicker ?? '')}
+                      onChange={(e) => updateBlockData(idx, { kicker: e.target.value })}
+                      placeholder={tr(lang, 'Nhãn nhỏ phía trên (Kicker)', 'Eyebrow / Kicker')}
+                      className="px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent"
+                    />
+                    <input
+                      type="text"
+                      value={String(blk.data.title ?? '')}
+                      onChange={(e) => updateBlockData(idx, { title: e.target.value })}
+                      placeholder={tr(lang, 'Tiêu đề phủ lên cảnh 3D', 'Overlay title')}
+                      className="px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent"
+                    />
+                    <input
+                      type="text"
+                      value={String(blk.data.subtitle ?? '')}
+                      onChange={(e) => updateBlockData(idx, { subtitle: e.target.value })}
+                      placeholder={tr(lang, 'Mô tả ngắn', 'Overlay subtitle')}
+                      className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent"
+                    />
+                    <input
+                      type="text"
+                      value={String(blk.data.ctaLabel ?? '')}
+                      onChange={(e) => updateBlockData(idx, { ctaLabel: e.target.value })}
+                      placeholder={tr(lang, 'Nhãn nút CTA (tùy chọn)', 'CTA label (optional)')}
+                      className="px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent"
+                    />
+                    <input
+                      type="text"
+                      value={String(blk.data.ctaUrl ?? '')}
+                      onChange={(e) => updateBlockData(idx, { ctaUrl: e.target.value })}
+                      placeholder={tr(lang, 'Đường dẫn CTA (/news, /shop…)', 'CTA URL (/news, /shop…)')}
+                      className="px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent font-mono"
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+
             {blk.kind === 'html' && (
               <div className="space-y-1.5">
                 <textarea
                   rows={4}
                   value={String(blk.data.html ?? '')}
                   onChange={(e) => updateBlockData(idx, { html: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent text-xs font-mono"
+                  className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent text-xs font-mono"
                 />
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-stone-500">
                   {tr(
                     lang,
                     'HTML sẽ được làm sạch qua ammonia ở server để loại bỏ thẻ script/event XSS.',
@@ -926,8 +1293,11 @@ export function BlockEditor({ lang, blocks, mediaLibrary, onChange }: Props) {
                 </div>
               </div>
             )}
+              </>
+            )}
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

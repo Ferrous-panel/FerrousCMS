@@ -19,6 +19,8 @@
   {% if seo_json_ld %}<script type="application/ld+json">{{ seo_json_ld | safe }}</script>{% endif %}
   <link rel="stylesheet" href="/themes/{{ theme_slug }}/assets/theme.css" />
   <link rel="stylesheet" href="/themes/{{ theme_slug }}/tokens.css{{ preview_query | default('') }}" />
+  <link rel="stylesheet" href="/static/visual-builder.css" />
+  {% if visual_custom_css %}<style>{{ visual_custom_css | safe }}</style>{% endif %}
 </head>
 <body class="ff-body ff-header-{{ theme.header_style | default('split') }}">
   <a class="ff-skip" href="#main-content">{% if lang == "en" %}Skip to content{% else %}Chuyển đến nội dung{% endif %}</a>
@@ -29,6 +31,9 @@
   </div>
   {% endif %}
 
+  {% if visual_header_html %}
+    {{ visual_header_html | safe }}
+  {% else %}
   <header class="ff-header">
     <div class="ff-container ff-header-inner">
       <a class="ff-brand" href="/?lang={{ lang }}">
@@ -49,11 +54,15 @@
       </div>
     </div>
   </header>
+  {% endif %}
 
   <main id="main-content" class="ff-container ff-main">
     {% block content %}{% endblock %}
   </main>
 
+  {% if visual_footer_html %}
+    {{ visual_footer_html | safe }}
+  {% else %}
   <footer class="ff-footer">
     <div class="ff-container ff-footer-inner">
       <div>
@@ -69,7 +78,9 @@
       </div>
     </div>
   </footer>
+  {% endif %}
   <script src="/themes/{{ theme_slug }}/assets/theme.js" defer></script>
   <script src="/static/modules.js" defer></script>
+  <script src="/static/three-scene.js" defer></script>
 </body>
 </html>

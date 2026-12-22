@@ -6,6 +6,7 @@ pub mod db;
 pub mod error;
 pub mod extensions_repo;
 pub mod i18n;
+pub mod layout_builder;
 pub mod media;
 pub mod models;
 pub mod modules_repo;

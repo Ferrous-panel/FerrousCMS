@@ -2371,6 +2371,395 @@ impl DbPool {
         settings.active_theme = theme_slug.to_string();
         self.save_site_settings(settings, actor_id).await
     }
+
+    // ========================================================================
+    // Visual Drag-and-Drop Layout Builder & Reusable Patterns
+    // ========================================================================
+
+    pub async fn get_theme_layout(
+        &self,
+        theme_slug: &str,
+        target: &str,
+    ) -> Result<Option<crate::layout_builder::ThemeLayoutRecord>, CoreError> {
+        let clean_target = crate::layout_builder::validate_layout_target(target)?;
+        match self {
+            Self::Sqlite(pool) => {
+                let row = sqlx::query(
+                    "SELECT theme_slug, target, enabled, layout_json, custom_css, updated_at, updated_by
+                     FROM theme_layouts WHERE theme_slug = ?1 AND target = ?2",
+                )
+                .bind(theme_slug)
+                .bind(&clean_target)
+                .fetch_optional(pool)
+                .await?;
+                Ok(row.map(|r| decode_sqlite_theme_layout(&r)))
+            }
+            Self::Postgres(pool) => {
+                let row = sqlx::query(
+                    "SELECT theme_slug, target, enabled, layout_json, custom_css, updated_at, updated_by
+                     FROM theme_layouts WHERE theme_slug = $1 AND target = $2",
+                )
+                .bind(theme_slug)
+                .bind(&clean_target)
+                .fetch_optional(pool)
+                .await?;
+                Ok(row.map(|r| decode_pg_theme_layout(&r)))
+            }
+        }
+    }
+
+    pub async fn list_theme_layouts(
+        &self,
+        theme_slug: &str,
+    ) -> Result<Vec<crate::layout_builder::ThemeLayoutRecord>, CoreError> {
+        match self {
+            Self::Sqlite(pool) => {
+                let rows = sqlx::query(
+                    "SELECT theme_slug, target, enabled, layout_json, custom_css, updated_at, updated_by
+                     FROM theme_layouts WHERE theme_slug = ?1 ORDER BY target ASC",
+                )
+                .bind(theme_slug)
+                .fetch_all(pool)
+                .await?;
+                Ok(rows.iter().map(decode_sqlite_theme_layout).collect())
+            }
+            Self::Postgres(pool) => {
+                let rows = sqlx::query(
+                    "SELECT theme_slug, target, enabled, layout_json, custom_css, updated_at, updated_by
+                     FROM theme_layouts WHERE theme_slug = $1 ORDER BY target ASC",
+                )
+                .bind(theme_slug)
+                .fetch_all(pool)
+                .await?;
+                Ok(rows.iter().map(decode_pg_theme_layout).collect())
+            }
+        }
+    }
+
+    pub async fn save_theme_layout(
+        &self,
+        theme_slug: &str,
+        target: &str,
+        doc: &crate::layout_builder::VisualLayoutDoc,
+        updated_by: Option<&str>,
+    ) -> Result<crate::layout_builder::ThemeLayoutRecord, CoreError> {
+        let clean_target = crate::layout_builder::validate_layout_target(target)?;
+        let validated = crate::layout_builder::validate_visual_layout(doc)?;
+        let now = Utc::now();
+        let layout_val = serde_json::to_value(&validated)
+            .map_err(|e| CoreError::Internal(format!("serialize visual layout: {e}")))?;
+
+        match self {
+            Self::Sqlite(pool) => {
+                sqlx::query(
+                    "INSERT INTO theme_layouts (theme_slug, target, enabled, layout_json, custom_css, updated_at, updated_by)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                     ON CONFLICT(theme_slug, target) DO UPDATE SET
+                        enabled = excluded.enabled,
+                        layout_json = excluded.layout_json,
+                        custom_css = excluded.custom_css,
+                        updated_at = excluded.updated_at,
+                        updated_by = excluded.updated_by",
+                )
+                .bind(theme_slug)
+                .bind(&clean_target)
+                .bind(if validated.enabled { 1_i64 } else { 0_i64 })
+                .bind(layout_val.to_string())
+                .bind(&validated.custom_css)
+                .bind(now.to_rfc3339())
+                .bind(updated_by)
+                .execute(pool)
+                .await?;
+            }
+            Self::Postgres(pool) => {
+                sqlx::query(
+                    "INSERT INTO theme_layouts (theme_slug, target, enabled, layout_json, custom_css, updated_at, updated_by)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)
+                     ON CONFLICT (theme_slug, target) DO UPDATE SET
+                        enabled = EXCLUDED.enabled,
+                        layout_json = EXCLUDED.layout_json,
+                        custom_css = EXCLUDED.custom_css,
+                        updated_at = EXCLUDED.updated_at,
+                        updated_by = EXCLUDED.updated_by",
+                )
+                .bind(theme_slug)
+                .bind(&clean_target)
+                .bind(validated.enabled)
+                .bind(&layout_val)
+                .bind(&validated.custom_css)
+                .bind(now)
+                .bind(updated_by)
+                .execute(pool)
+                .await?;
+            }
+        }
+
+        Ok(crate::layout_builder::ThemeLayoutRecord {
+            theme_slug: theme_slug.to_string(),
+            target: clean_target,
+            enabled: validated.enabled,
+            custom_css: validated.custom_css.clone(),
+            layout: validated,
+            updated_at: now,
+            updated_by: updated_by.map(str::to_string),
+        })
+    }
+
+    pub async fn delete_theme_layout(
+        &self,
+        theme_slug: &str,
+        target: &str,
+    ) -> Result<(), CoreError> {
+        let clean_target = crate::layout_builder::validate_layout_target(target)?;
+        match self {
+            Self::Sqlite(pool) => {
+                sqlx::query("DELETE FROM theme_layouts WHERE theme_slug = ?1 AND target = ?2")
+                    .bind(theme_slug)
+                    .bind(&clean_target)
+                    .execute(pool)
+                    .await?;
+            }
+            Self::Postgres(pool) => {
+                sqlx::query("DELETE FROM theme_layouts WHERE theme_slug = $1 AND target = $2")
+                    .bind(theme_slug)
+                    .bind(&clean_target)
+                    .execute(pool)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn list_layout_patterns(
+        &self,
+    ) -> Result<Vec<crate::layout_builder::LayoutPatternRecord>, CoreError> {
+        match self {
+            Self::Sqlite(pool) => {
+                let rows = sqlx::query(
+                    "SELECT id, name, category, description, row_json, created_by, created_at, updated_at
+                     FROM layout_patterns ORDER BY updated_at DESC LIMIT 100",
+                )
+                .fetch_all(pool)
+                .await?;
+                Ok(rows.iter().map(decode_sqlite_layout_pattern).collect())
+            }
+            Self::Postgres(pool) => {
+                let rows = sqlx::query(
+                    "SELECT id, name, category, description, row_json, created_by, created_at, updated_at
+                     FROM layout_patterns ORDER BY updated_at DESC LIMIT 100",
+                )
+                .fetch_all(pool)
+                .await?;
+                Ok(rows.iter().map(decode_pg_layout_pattern).collect())
+            }
+        }
+    }
+
+    pub async fn create_layout_pattern(
+        &self,
+        name: &str,
+        category: &str,
+        description: &str,
+        row: &crate::layout_builder::LayoutRow,
+        created_by: Option<&str>,
+    ) -> Result<crate::layout_builder::LayoutPatternRecord, CoreError> {
+        let clean_name: String = name.trim().chars().take(80).collect();
+        if clean_name.is_empty() {
+            return Err(CoreError::Validation(
+                "pattern name cannot be empty".to_string(),
+            ));
+        }
+        let clean_cat: String = category
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '-' | '_'))
+            .take(32)
+            .collect();
+        let clean_cat = if clean_cat.is_empty() {
+            "general".to_string()
+        } else {
+            clean_cat
+        };
+        let clean_desc: String = description.trim().chars().take(240).collect();
+        let validated_row = crate::layout_builder::validate_layout_row(row, 0)?;
+        let id = new_id();
+        let now = Utc::now();
+        let row_val = serde_json::to_value(&validated_row)
+            .map_err(|e| CoreError::Internal(format!("serialize pattern row: {e}")))?;
+
+        match self {
+            Self::Sqlite(pool) => {
+                sqlx::query(
+                    "INSERT INTO layout_patterns (id, name, category, description, row_json, created_by, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                )
+                .bind(&id)
+                .bind(&clean_name)
+                .bind(&clean_cat)
+                .bind(&clean_desc)
+                .bind(row_val.to_string())
+                .bind(created_by)
+                .bind(now.to_rfc3339())
+                .bind(now.to_rfc3339())
+                .execute(pool)
+                .await?;
+            }
+            Self::Postgres(pool) => {
+                sqlx::query(
+                    "INSERT INTO layout_patterns (id, name, category, description, row_json, created_by, created_at, updated_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                )
+                .bind(&id)
+                .bind(&clean_name)
+                .bind(&clean_cat)
+                .bind(&clean_desc)
+                .bind(&row_val)
+                .bind(created_by)
+                .bind(now)
+                .bind(now)
+                .execute(pool)
+                .await?;
+            }
+        }
+
+        Ok(crate::layout_builder::LayoutPatternRecord {
+            id,
+            name: clean_name,
+            category: clean_cat,
+            description: clean_desc,
+            row: validated_row,
+            created_by: created_by.map(str::to_string),
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    pub async fn delete_layout_pattern(&self, id: &str) -> Result<bool, CoreError> {
+        let affected = match self {
+            Self::Sqlite(pool) => sqlx::query("DELETE FROM layout_patterns WHERE id = ?1")
+                .bind(id)
+                .execute(pool)
+                .await?
+                .rows_affected(),
+            Self::Postgres(pool) => sqlx::query("DELETE FROM layout_patterns WHERE id = $1")
+                .bind(id)
+                .execute(pool)
+                .await?
+                .rows_affected(),
+        };
+        Ok(affected > 0)
+    }
+}
+
+fn decode_sqlite_theme_layout(
+    r: &sqlx::sqlite::SqliteRow,
+) -> crate::layout_builder::ThemeLayoutRecord {
+    let raw_json: String = r.try_get("layout_json").unwrap_or_else(|_| "{}".into());
+    let enabled_i: i64 = r.try_get("enabled").unwrap_or(0);
+    let custom_css: String = r.try_get("custom_css").unwrap_or_default();
+    let mut doc: crate::layout_builder::VisualLayoutDoc =
+        serde_json::from_str(&raw_json).unwrap_or_default();
+    doc.enabled = enabled_i != 0;
+    if doc.custom_css.is_empty() && !custom_css.is_empty() {
+        doc.custom_css = custom_css.clone();
+    }
+    crate::layout_builder::ThemeLayoutRecord {
+        theme_slug: r.try_get("theme_slug").unwrap_or_default(),
+        target: r.try_get("target").unwrap_or_else(|_| "home".into()),
+        enabled: enabled_i != 0,
+        layout: doc,
+        custom_css,
+        updated_at: parse_dt(&r.try_get::<String, _>("updated_at").unwrap_or_default()),
+        updated_by: r.try_get("updated_by").unwrap_or(None),
+    }
+}
+
+fn decode_pg_theme_layout(r: &sqlx::postgres::PgRow) -> crate::layout_builder::ThemeLayoutRecord {
+    let val: Value = r.try_get("layout_json").unwrap_or_else(|_| json!({}));
+    let enabled: bool = r.try_get("enabled").unwrap_or(false);
+    let custom_css: String = r.try_get("custom_css").unwrap_or_default();
+    let mut doc: crate::layout_builder::VisualLayoutDoc =
+        serde_json::from_value(val).unwrap_or_default();
+    doc.enabled = enabled;
+    if doc.custom_css.is_empty() && !custom_css.is_empty() {
+        doc.custom_css = custom_css.clone();
+    }
+    crate::layout_builder::ThemeLayoutRecord {
+        theme_slug: r.try_get("theme_slug").unwrap_or_default(),
+        target: r.try_get("target").unwrap_or_else(|_| "home".into()),
+        enabled,
+        layout: doc,
+        custom_css,
+        updated_at: r.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
+        updated_by: r.try_get("updated_by").unwrap_or(None),
+    }
+}
+
+fn decode_sqlite_layout_pattern(
+    r: &sqlx::sqlite::SqliteRow,
+) -> crate::layout_builder::LayoutPatternRecord {
+    let raw_row: String = r.try_get("row_json").unwrap_or_else(|_| "{}".into());
+    let row: crate::layout_builder::LayoutRow =
+        serde_json::from_str(&raw_row).unwrap_or(crate::layout_builder::LayoutRow {
+            id: "pat_row".to_string(),
+            label: String::new(),
+            columns: 1,
+            gap: "md".to_string(),
+            padding_y: "md".to_string(),
+            background: "transparent".to_string(),
+            custom_bg: String::new(),
+            custom_text: String::new(),
+            radius: "md".to_string(),
+            max_width: "container".to_string(),
+            hide_on_desktop: false,
+            hide_on_tablet: false,
+            hide_on_mobile: false,
+            items: Vec::new(),
+        });
+    crate::layout_builder::LayoutPatternRecord {
+        id: r.try_get("id").unwrap_or_default(),
+        name: r.try_get("name").unwrap_or_default(),
+        category: r.try_get("category").unwrap_or_else(|_| "general".into()),
+        description: r.try_get("description").unwrap_or_default(),
+        row,
+        created_by: r.try_get("created_by").unwrap_or(None),
+        created_at: parse_dt(&r.try_get::<String, _>("created_at").unwrap_or_default()),
+        updated_at: parse_dt(&r.try_get::<String, _>("updated_at").unwrap_or_default()),
+    }
+}
+
+fn decode_pg_layout_pattern(
+    r: &sqlx::postgres::PgRow,
+) -> crate::layout_builder::LayoutPatternRecord {
+    let val: Value = r.try_get("row_json").unwrap_or_else(|_| json!({}));
+    let row: crate::layout_builder::LayoutRow =
+        serde_json::from_value(val).unwrap_or(crate::layout_builder::LayoutRow {
+            id: "pat_row".to_string(),
+            label: String::new(),
+            columns: 1,
+            gap: "md".to_string(),
+            padding_y: "md".to_string(),
+            background: "transparent".to_string(),
+            custom_bg: String::new(),
+            custom_text: String::new(),
+            radius: "md".to_string(),
+            max_width: "container".to_string(),
+            hide_on_desktop: false,
+            hide_on_tablet: false,
+            hide_on_mobile: false,
+            items: Vec::new(),
+        });
+    crate::layout_builder::LayoutPatternRecord {
+        id: r.try_get("id").unwrap_or_default(),
+        name: r.try_get("name").unwrap_or_default(),
+        category: r.try_get("category").unwrap_or_else(|_| "general".into()),
+        description: r.try_get("description").unwrap_or_default(),
+        row,
+        created_by: r.try_get("created_by").unwrap_or(None),
+        created_at: r.try_get("created_at").unwrap_or_else(|_| Utc::now()),
+        updated_at: r.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
+    }
 }
 
 // ============================================================================

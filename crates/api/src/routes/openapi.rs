@@ -151,6 +151,66 @@ pub async fn get_openapi_json() -> Json<Value> {
     );
     add_path(
         &mut paths,
+        "/themes/{slug}/layout/{target}",
+        &[
+            (
+                "get",
+                "Visual Builder",
+                "Read Visual Drag-and-Drop layout (home/header/footer/page:<slug>)",
+            ),
+            (
+                "put",
+                "Visual Builder",
+                "Save & publish Visual Drag-and-Drop layout and sanitized custom CSS",
+            ),
+            (
+                "delete",
+                "Visual Builder",
+                "Reset Visual Builder layout target back to classic theme default",
+            ),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/themes/{slug}/layout-export",
+        &[(
+            "get",
+            "Visual Builder",
+            "Export theme customizer tokens and all visual builder layouts as JSON",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/themes/{slug}/layout-import",
+        &[(
+            "post",
+            "Visual Builder",
+            "Import theme customizer tokens and visual builder layouts from JSON",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/patterns",
+        &[
+            (
+                "get",
+                "Visual Builder",
+                "List reusable drag-and-drop row patterns",
+            ),
+            (
+                "post",
+                "Visual Builder",
+                "Save a reusable drag-and-drop row pattern",
+            ),
+        ],
+    );
+    add_path(
+        &mut paths,
+        "/patterns/{id}",
+        &[("delete", "Visual Builder", "Delete a saved layout pattern")],
+    );
+    add_path(
+        &mut paths,
         "/setup/status",
         &[("get", "Setup", "Check first-run installation status")],
     );

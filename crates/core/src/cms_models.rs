@@ -21,6 +21,7 @@ pub const VALID_BLOCK_KINDS: &[&str] = &[
     "faq",
     "contact_form",
     "plugin_block",
+    "scene_3d",
     "html",
 ];
 
@@ -395,6 +396,9 @@ pub fn sanitize_blocks_and_extract_text(
                     obj.insert("html".to_string(), Value::String(safe));
                 }
             }
+        } else if kind == "scene_3d" {
+            data = crate::layout_builder::normalize_scene_3d_data(&data);
+            collect_strings_for_search(&data, &mut plain_parts);
         } else {
             collect_strings_for_search(&data, &mut plain_parts);
         }

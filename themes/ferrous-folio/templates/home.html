@@ -7,6 +7,8 @@
       <p class="fl-lead">{{ lbl_not_installed_desc }}</p>
       <a class="fl-btn" href="/admin">{{ lbl_open_setup }} →</a>
     </section>
+  {% elif visual_home_html %}
+    {{ visual_home_html | safe }}
   {% else %}
     <section class="fl-manifesto">
       {% if theme.availability_note %}

@@ -7,6 +7,8 @@
       <p class="fp-lead">{{ lbl_not_installed_desc }}</p>
       <a class="fc-btn" href="/admin">{{ lbl_open_setup }} →</a>
     </section>
+  {% elif visual_home_html %}
+    {{ visual_home_html | safe }}
   {% else %}
     {% if recent_entries | length > 0 %}
       <section class="fp-frontpage" aria-label="{% if lang == 'en' %}Top Stories{% else %}Tin nổi bật{% endif %}">

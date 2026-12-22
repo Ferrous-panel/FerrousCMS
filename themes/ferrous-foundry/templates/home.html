@@ -9,6 +9,8 @@
         <a class="ff-btn ff-btn-lg" href="/admin">{{ lbl_open_setup }} →</a>
       </div>
     </section>
+  {% elif visual_home_html %}
+    {{ visual_home_html | safe }}
   {% else %}
     <section class="ff-hero">
       <div class="ff-hero-copy">

@@ -144,6 +144,28 @@ pub fn api_v1_router() -> Router<AppContext> {
             "/themes/{slug}/reset",
             post(routes::themes::reset_theme_customizer),
         )
+        .route(
+            "/themes/{slug}/layout/{target}",
+            get(routes::themes::get_theme_layout)
+                .put(routes::themes::put_theme_layout)
+                .delete(routes::themes::delete_theme_layout),
+        )
+        .route(
+            "/themes/{slug}/layout-export",
+            get(routes::themes::export_theme_layouts),
+        )
+        .route(
+            "/themes/{slug}/layout-import",
+            post(routes::themes::import_theme_layouts),
+        )
+        .route(
+            "/patterns",
+            get(routes::themes::list_layout_patterns).post(routes::themes::create_layout_pattern),
+        )
+        .route(
+            "/patterns/{id}",
+            delete(routes::themes::delete_layout_pattern),
+        )
         // Module: Shop (Public storefront cart/checkout + Admin products/coupons/orders)
         .route(
             "/public/shop/products",
