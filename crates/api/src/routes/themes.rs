@@ -756,3 +756,171 @@ pub async fn delete_layout_pattern(
         .await?;
     Ok(Json(json!({ "ok": true, "id": id })))
 }
+
+// ============================================================================
+// Easy Theme Version Customization: Fork / Child Theme, Bump Version & Export ZIP
+// ============================================================================
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkThemeRequest {
+    pub new_slug: String,
+    pub name: String,
+    #[serde(default = "default_fork_version")]
+    pub version: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default = "default_true_flag")]
+    pub as_child: bool,
+}
+
+fn default_fork_version() -> String {
+    "1.0.0".to_string()
+}
+
+const fn default_true_flag() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateThemeMetadataRequest {
+    pub version: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub description_vi: Option<String>,
+    #[serde(default)]
+    pub description_en: Option<String>,
+}
+
+pub async fn fork_theme(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path(slug): Path<String>,
+    Json(req): Json<ForkThemeRequest>,
+) -> Result<(StatusCode, Json<ThemeSummary>), ApiError> {
+    auth.require_any_permission(&["themes.manage", "settings.write"])?;
+    let data_dir = ctx.config.data_dir.clone();
+    let src_slug = slug.clone();
+    let new_slug = req.new_slug.clone();
+    let new_name = req.name.clone();
+    let new_ver = req.version.clone();
+    let author = req.author.clone();
+    let as_child = req.as_child;
+
+    let summary = tokio::task::spawn_blocking(move || {
+        ferrous_cms_theme::create_custom_theme_fork(
+            &data_dir, &src_slug, &new_slug, &new_name, &new_ver, &author, as_child,
+        )
+    })
+    .await
+    .map_err(|_| CoreError::Internal("fork theme task failed".into()))?
+    .map_err(map_theme_err)?;
+
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "theme.forked",
+            "theme",
+            &summary.slug,
+            json!({
+                "source": slug,
+                "version": summary.version,
+                "asChild": as_child,
+            }),
+        )
+        .await?;
+
+    Ok((StatusCode::CREATED, Json(summary)))
+}
+
+pub async fn update_theme_metadata(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Path(slug): Path<String>,
+    Json(req): Json<UpdateThemeMetadataRequest>,
+) -> Result<Json<ThemeSummary>, ApiError> {
+    auth.require_any_permission(&["themes.manage", "settings.write"])?;
+    let data_dir = ctx.config.data_dir.clone();
+    let slug_c = slug.clone();
+    let ver = req.version.clone();
+    let name = req.name.clone();
+    let desc_vi = req.description_vi.clone();
+    let desc_en = req.description_en.clone();
+
+    let (summary, prev_version) = tokio::task::spawn_blocking(move || {
+        ferrous_cms_theme::update_custom_theme_metadata(
+            &data_dir,
+            &slug_c,
+            &ver,
+            name.as_deref(),
+            desc_vi.as_deref(),
+            desc_en.as_deref(),
+        )
+    })
+    .await
+    .map_err(|_| CoreError::Internal("update theme metadata task failed".into()))?
+    .map_err(map_theme_err)?;
+
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "theme.version_updated",
+            "theme",
+            &summary.slug,
+            json!({
+                "previousVersion": prev_version,
+                "newVersion": summary.version,
+                "name": summary.name,
+            }),
+        )
+        .await?;
+
+    Ok(Json(summary))
+}
+
+pub async fn export_theme_zip(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    Path(slug): Path<String>,
+) -> Result<axum::response::Response, ApiError> {
+    auth.require_any_permission(&["themes.manage", "settings.read", "settings.write"])?;
+    let data_dir = ctx.config.data_dir.clone();
+    let slug_c = slug.clone();
+    let (zip_bytes, version) = tokio::task::spawn_blocking(move || {
+        let loaded = load_theme(&data_dir, &slug_c)?;
+        let bytes = ferrous_cms_theme::export_theme_as_zip(&data_dir, &loaded.manifest.slug)?;
+        Ok::<_, ThemeError>((bytes, loaded.manifest.version))
+    })
+    .await
+    .map_err(|_| CoreError::Internal("export theme zip task failed".into()))?
+    .map_err(map_theme_err)?;
+
+    let mut resp = axum::response::Response::new(axum::body::Body::from(zip_bytes));
+    resp.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("application/zip"),
+    );
+    let safe_slug: String = slug
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '-' | '_'))
+        .collect();
+    let safe_ver: String = version
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '.' | '-' | '_'))
+        .collect();
+    if let Ok(cd) = axum::http::HeaderValue::from_str(&format!(
+        "attachment; filename=\"{safe_slug}-v{safe_ver}.zip\""
+    )) {
+        resp.headers_mut()
+            .insert(axum::http::header::CONTENT_DISPOSITION, cd);
+    }
+    Ok(resp)
+}

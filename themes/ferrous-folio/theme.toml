@@ -1,13 +1,13 @@
 slug = "ferrous-folio"
 name = "Ferrous Folio"
-version = "1.0.0"
+version = "2.0.0"
 category = "portfolio"
 parent = ""
 author = "FerrousCMS Contributors"
 license = "MIT OR Apache-2.0"
-description_vi = "Giao diện portfolio & studio sáng tạo phong cách Swiss typographic: không gian phòng tranh trắng/đen tối giản, đánh số dự án sắc sảo và nhịp đọc case study tập trung."
-description_en = "Swiss typographic gallery theme for studios & personal portfolios: stark monochrome canvas, oversized display hierarchy, numbered project index, and case-study reading rhythm."
-preview_palette = ["#FFFFFF", "#F4F4F5", "#C2410C", "#09090B"]
+description_vi = "Giao diện portfolio & studio sáng tạo phong cách Swiss Gallery v2: typography hiển thị cỡ lớn, thanh điều hướng kính mờ tối giản, tác phẩm 3D Three.js trung tâm và lưới dự án đánh số tinh xảo."
+description_en = "Modern Swiss typographic exhibition theme v2 for creative studios & portfolios: oversized display hierarchy, frosted minimalist bar, interactive Three.js 3D exhibition centerpiece, and crisp numbered works."
+preview_palette = ["#F5F4F0", "#FFFFFF", "#C2410C", "#0E0E0D"]
 
 [supports]
 dark_mode = true
@@ -27,7 +27,7 @@ key = "surface_tint"
 label_vi = "Màu nền phòng tranh (Light)"
 label_en = "Gallery Canvas (Light)"
 field_type = "color"
-default = "#FFFFFF"
+default = "#F5F4F0"
 css_var = "--fc-bg-light"
 section = "colors"
 
@@ -45,10 +45,22 @@ key = "container_width"
 label_vi = "Chiều rộng phòng tranh (px)"
 label_en = "Gallery Max Width (px)"
 field_type = "range"
-default = "1240"
+default = "1260"
 min = 1000
 max = 1440
 css_var = "--fc-container"
+css_unit = "px"
+section = "layout"
+
+[[customizer]]
+key = "card_radius"
+label_vi = "Bo góc khung dự án (px)"
+label_en = "Work Card Radius (px)"
+field_type = "range"
+default = "10"
+min = 0
+max = 24
+css_var = "--fc-radius"
 css_unit = "px"
 section = "layout"
 
@@ -60,6 +72,15 @@ field_type = "select"
 default = "minimal"
 options = ["minimal", "centered"]
 section = "header"
+
+[[customizer]]
+key = "hero_3d_mode"
+label_vi = "Tác phẩm 3D Three.js triển lãm"
+label_en = "Exhibition Three.js 3D Centerpiece"
+field_type = "select"
+default = "orbital_rings"
+options = ["off", "orbital_rings", "floating_cubes", "crystal_icosahedron", "metallic_torus", "wireframe_terrain"]
+section = "hero"
 
 [[customizer]]
 key = "availability_note"

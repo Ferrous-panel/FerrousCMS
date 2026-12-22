@@ -1,13 +1,13 @@
 slug = "ferrous-foundry"
 name = "Ferrous Foundry"
-version = "1.0.0"
+version = "2.0.0"
 category = "company"
 parent = ""
 author = "FerrousCMS Contributors"
 license = "MIT OR Apache-2.0"
-description_vi = "Giao diện công ty công nghệ & landing page kỹ thuật chính xác: lưới kiến trúc tinh gọn, tông cam Ferrous nổi bật trên nền slate sắc nét, khối CTA & bento rõ ràng."
-description_en = "Precision engineering company & SaaS landing theme featuring architectural grid geometry, signature Ferrous orange on crisp slate, and modular bento sections."
-preview_palette = ["#F8FAFC", "#FFFFFF", "#C2410C", "#0F172A"]
+description_vi = "Giao diện công ty công nghệ & SaaS v2 tinh gọn: bỏ nền kẻ ô cũ, thay bằng bố cục kiến trúc hiện đại, thanh điều hướng kính mờ, sân khấu 3D Three.js tương tác kèm thẻ telemetry và bento grid."
+description_en = "Modern precision engineering & SaaS landing theme v2 with clean architectural surfaces, frosted sticky navigation, interactive Three.js 3D hero stage, telemetry bento matrix, and crisp dark/light depth."
+preview_palette = ["#F6F7F9", "#FFFFFF", "#D94E14", "#0C0F14"]
 
 [supports]
 dark_mode = true
@@ -18,7 +18,7 @@ key = "accent_color"
 label_vi = "Màu nhấn thương hiệu"
 label_en = "Primary Brand Color"
 field_type = "color"
-default = "#C2410C"
+default = "#D94E14"
 css_var = "--fc-accent"
 section = "colors"
 
@@ -27,7 +27,7 @@ key = "surface_tint"
 label_vi = "Màu nền tổng thể (Light)"
 label_en = "Page Surface (Light)"
 field_type = "color"
-default = "#F8FAFC"
+default = "#F6F7F9"
 css_var = "--fc-bg-light"
 section = "colors"
 
@@ -45,10 +45,22 @@ key = "container_width"
 label_vi = "Chiều rộng khung (px)"
 label_en = "Max Container Width (px)"
 field_type = "range"
-default = "1180"
+default = "1200"
 min = 980
-max = 1380
+max = 1400
 css_var = "--fc-container"
+css_unit = "px"
+section = "layout"
+
+[[customizer]]
+key = "card_radius"
+label_vi = "Bo góc thẻ Bento (px)"
+label_en = "Bento Card Radius (px)"
+field_type = "range"
+default = "16"
+min = 0
+max = 28
+css_var = "--fc-radius"
 css_unit = "px"
 section = "layout"
 
@@ -60,6 +72,15 @@ field_type = "select"
 default = "split"
 options = ["split", "centered"]
 section = "header"
+
+[[customizer]]
+key = "hero_3d_mode"
+label_vi = "Sân khấu 3D Three.js Hero"
+label_en = "Hero Three.js 3D Showcase"
+field_type = "select"
+default = "metallic_torus"
+options = ["off", "metallic_torus", "wireframe_terrain", "crystal_icosahedron", "orbital_rings", "floating_cubes"]
+section = "hero"
 
 [[customizer]]
 key = "hero_badge"

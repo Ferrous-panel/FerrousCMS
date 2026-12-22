@@ -2,6 +2,8 @@ import { ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  Download,
+  GitFork,
   History,
   LayoutGrid,
   Monitor,
@@ -10,6 +12,7 @@ import {
   Save,
   Smartphone,
   Tablet,
+  Tag,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -34,6 +37,17 @@ interface Props {
 
 type ViewportMode = 'desktop' | 'tablet' | 'mobile';
 
+function bumpSemver(ver: string, part: 'major' | 'minor' | 'patch'): string {
+  const clean = ver.trim().replace(/^v/i, '').split('-')[0] ?? '1.0.0';
+  const nums = clean.split('.').map((n) => Number.parseInt(n, 10));
+  const maj = Number.isFinite(nums[0]) ? (nums[0] as number) : 1;
+  const min = Number.isFinite(nums[1]) ? (nums[1] as number) : 0;
+  const pat = Number.isFinite(nums[2]) ? (nums[2] as number) : 0;
+  if (part === 'major') return `${maj + 1}.0.0`;
+  if (part === 'minor') return `${maj}.${min + 1}.0`;
+  return `${maj}.${min}.${pat + 1}`;
+}
+
 export function ThemesPage({ lang, user, onOpenVisualBuilder }: Props) {
   const [themes, setThemes] = useState<ThemeWithState[]>([]);
   const [activeTheme, setActiveTheme] = useState('');
@@ -46,6 +60,17 @@ export function ThemesPage({ lang, user, onOpenVisualBuilder }: Props) {
   const [notice, setNotice] = useState('');
   const [historySlug, setHistorySlug] = useState<string | null>(null);
   const [versions, setVersions] = useState<ExtensionVersionRecord[]>([]);
+
+  // Easy Theme Fork & Version Bump Modals
+  const [forkSource, setForkSource] = useState<ThemeWithState | null>(null);
+  const [forkSlug, setForkSlug] = useState('');
+  const [forkName, setForkName] = useState('');
+  const [forkVersion, setForkVersion] = useState('1.0.0');
+  const [forkAsChild, setForkAsChild] = useState(true);
+
+  const [editingMeta, setEditingMeta] = useState<ThemeWithState | null>(null);
+  const [metaVersion, setMetaVersion] = useState('');
+  const [metaName, setMetaName] = useState('');
 
   const canManage =
     hasPermission(user, 'themes.manage') || hasPermission(user, 'settings.write');
@@ -216,6 +241,87 @@ export function ThemesPage({ lang, user, onOpenVisualBuilder }: Props) {
       await loadThemes();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Theme rollback failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openForkModal(t: ThemeWithState) {
+    setForkSource(t);
+    setForkSlug(`${t.slug}-custom`);
+    setForkName(`${t.name} Custom`);
+    setForkVersion('1.0.0');
+    setForkAsChild(true);
+    setError('');
+    setNotice('');
+  }
+
+  async function handleForkSubmit() {
+    if (!forkSource) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const created = await apiRequest<{ slug: string; name: string; version: string }>(
+        'POST',
+        `/api/v1/themes/${encodeURIComponent(forkSource.slug)}/fork`,
+        {
+          newSlug: forkSlug.trim(),
+          name: forkName.trim(),
+          version: forkVersion.trim(),
+          author: user.displayName || user.username,
+          asChild: forkAsChild,
+        },
+      );
+      setNotice(
+        tr(
+          lang,
+          `Đã tạo theme tùy chỉnh '${created.name}' (${created.slug} · v${created.version}).`,
+          `Created custom theme '${created.name}' (${created.slug} · v${created.version}).`,
+        ),
+      );
+      setForkSource(null);
+      await loadThemes();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Fork theme failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openMetaModal(t: ThemeWithState) {
+    setEditingMeta(t);
+    setMetaVersion(bumpSemver(t.version, 'patch'));
+    setMetaName(t.name);
+    setError('');
+    setNotice('');
+  }
+
+  async function handleMetaSubmit() {
+    if (!editingMeta) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await apiRequest<{ slug: string; name: string; version: string }>(
+        'PUT',
+        `/api/v1/themes/${encodeURIComponent(editingMeta.slug)}/metadata`,
+        {
+          version: metaVersion.trim(),
+          name: metaName.trim(),
+        },
+      );
+      setNotice(
+        tr(
+          lang,
+          `Đã cập nhật '${updated.name}' lên phiên bản v${updated.version}.`,
+          `Updated '${updated.name}' to version v${updated.version}.`,
+        ),
+      );
+      setEditingMeta(null);
+      await loadThemes();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Update theme version failed');
     } finally {
       setBusy(false);
     }
@@ -541,6 +647,144 @@ export function ThemesPage({ lang, user, onOpenVisualBuilder }: Props) {
         </div>
       )}
 
+      {forkSource && (
+        <div className="fc-surface rounded-2xl p-5 space-y-3 border-orange-500">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold flex items-center gap-2">
+              <GitFork className="w-4 h-4 text-orange-600" />
+              {tr(lang, 'Nhân bản / Tạo Child Theme từ:', 'Fork / Create Child Theme from:')}{' '}
+              <span className="font-mono text-orange-600">{forkSource.name}</span>
+            </h2>
+            <button
+              type="button"
+              onClick={() => setForkSource(null)}
+              className="text-xs px-2.5 py-1 rounded-lg fc-surface-muted cursor-pointer"
+            >
+              {tr(lang, 'Đóng', 'Close')}
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3 text-xs">
+            <label className="block space-y-1">
+              <span className="text-stone-500 font-medium">Slug (URL ID)</span>
+              <input
+                type="text"
+                value={forkSlug}
+                onChange={(e) => setForkSlug(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent font-mono"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-stone-500 font-medium">{tr(lang, 'Tên giao diện mới', 'New Theme Name')}</span>
+              <input
+                type="text"
+                value={forkName}
+                onChange={(e) => setForkName(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-stone-500 font-medium">{tr(lang, 'Phiên bản khởi tạo (SemVer)', 'Initial Version (SemVer)')}</span>
+              <input
+                type="text"
+                value={forkVersion}
+                onChange={(e) => setForkVersion(e.target.value)}
+                placeholder="1.0.0"
+                className="w-full px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent font-mono"
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={forkAsChild}
+                onChange={(e) => setForkAsChild(e.target.checked)}
+                className="accent-orange-600"
+              />
+              <span>
+                {tr(
+                  lang,
+                  'Tạo dạng Child Theme (tự động thừa hưởng bản cập nhật từ theme gốc)',
+                  'Create as Child Theme (automatically inherits updates from parent)',
+                )}
+              </span>
+            </label>
+            <button
+              type="button"
+              disabled={busy || !forkSlug.trim() || !forkName.trim()}
+              onClick={() => void handleForkSubmit()}
+              className="px-4 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {busy ? tr(lang, 'Đang tạo…', 'Creating…') : tr(lang, 'Tạo giao diện ngay', 'Create Theme')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {editingMeta && (
+        <div className="fc-surface rounded-2xl p-5 space-y-3 border-orange-500">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold flex items-center gap-2">
+              <Tag className="w-4 h-4 text-orange-600" />
+              {tr(lang, 'Cập nhật phiên bản giao diện:', 'Update Custom Theme Version:')}{' '}
+              <span className="font-mono text-orange-600">
+                {editingMeta.slug} (v{editingMeta.version})
+              </span>
+            </h2>
+            <button
+              type="button"
+              onClick={() => setEditingMeta(null)}
+              className="text-xs px-2.5 py-1 rounded-lg fc-surface-muted cursor-pointer"
+            >
+              {tr(lang, 'Đóng', 'Close')}
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3 text-xs">
+            <label className="block space-y-1">
+              <span className="text-stone-500 font-medium">{tr(lang, 'Tên hiển thị', 'Display Name')}</span>
+              <input
+                type="text"
+                value={metaName}
+                onChange={(e) => setMetaName(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-stone-500 font-medium">{tr(lang, 'Số phiên bản mới (SemVer)', 'New SemVer Version')}</span>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={metaVersion}
+                  onChange={(e) => setMetaVersion(e.target.value)}
+                  className="flex-1 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-transparent font-mono"
+                />
+                {(['patch', 'minor', 'major'] as const).map((part) => (
+                  <button
+                    key={part}
+                    type="button"
+                    onClick={() => setMetaVersion(bumpSemver(editingMeta.version, part))}
+                    className="px-2 py-1 rounded-lg fc-surface-muted hover:border-orange-500 font-mono text-[11px] cursor-pointer"
+                  >
+                    +{part}
+                  </button>
+                ))}
+              </div>
+            </label>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={busy || !metaVersion.trim()}
+              onClick={() => void handleMetaSubmit()}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {tr(lang, 'Lưu phiên bản mới', 'Save New Version')}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="grid md:grid-cols-2 gap-5">
         {themes.map((t) => {
           const isActive = t.slug === activeTheme;
@@ -548,54 +792,97 @@ export function ThemesPage({ lang, user, onOpenVisualBuilder }: Props) {
             t.previewPalette.length > 0
               ? t.previewPalette
               : ['#F8FAFC', '#FFFFFF', t.values.accent_color ?? '#EA580C', '#0F172A'];
+          const bgHex = swatches[0] ?? '#F8F5EF';
+          const surfaceHex = swatches[1] ?? '#FFFFFF';
+          const accentHex = swatches[2] ?? '#D94E14';
+          const inkHex = swatches[3] ?? '#151412';
+
           return (
             <div
               key={t.slug}
-              className={`rounded-2xl bg-white dark:bg-slate-900 border overflow-hidden flex flex-col ${
-                isActive
-                  ? 'border-orange-500 ring-1 ring-orange-500/40'
-                  : 'border-slate-200 dark:border-slate-800'
+              className={`rounded-2xl fc-surface overflow-hidden flex flex-col transition ${
+                isActive ? 'border-orange-500 ring-2 ring-orange-500/25' : ''
               }`}
             >
-              <div className="h-24 p-4 flex items-end justify-between border-b border-slate-200 dark:border-slate-800" style={{ backgroundColor: swatches[0] }}>
-                <div className="flex gap-1.5">
-                  {swatches.map((hex, i) => (
+              {/* Architectural Miniature Live Wireframe Preview */}
+              <div
+                className="h-32 p-4 flex flex-col justify-between border-b border-stone-200 dark:border-stone-800 relative overflow-hidden"
+                style={{ backgroundColor: bgHex }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: accentHex }} />
                     <span
-                      key={i}
-                      title={hex}
-                      className="w-6 h-6 rounded-full border border-black/15 shadow-xs"
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
+                      className="text-[11px] font-bold tracking-tight px-2 py-0.5 rounded-md"
+                      style={{ backgroundColor: surfaceHex, color: inkHex }}
+                    >
+                      {t.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="text-[10px] font-mono px-2 py-0.5 rounded-full font-bold"
+                      style={{ backgroundColor: inkHex, color: surfaceHex }}
+                    >
+                      v{t.version}
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/90 text-stone-900 font-semibold uppercase">
+                      {t.category}
+                    </span>
+                  </div>
                 </div>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/90 text-slate-900 font-semibold uppercase">
-                  {t.category}
-                </span>
+
+                {/* Mini layout composition bar */}
+                <div className="grid grid-cols-3 gap-2 items-end">
+                  <div
+                    className="col-span-2 rounded-lg p-2 border border-black/10 space-y-1"
+                    style={{ backgroundColor: surfaceHex }}
+                  >
+                    <div className="h-1.5 w-14 rounded-full" style={{ backgroundColor: accentHex }} />
+                    <div className="h-2 w-28 rounded-full opacity-80" style={{ backgroundColor: inkHex }} />
+                    <div className="h-1.5 w-20 rounded-full opacity-30" style={{ backgroundColor: inkHex }} />
+                  </div>
+                  <div className="flex justify-end gap-1">
+                    {swatches.map((hex, i) => (
+                      <span
+                        key={i}
+                        title={hex}
+                        className="w-5 h-5 rounded-full border border-black/15 shadow-xs"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <div className="p-5 space-y-3 flex-1 flex flex-col">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h2 className="font-bold text-base flex items-center gap-2">
+                    <h2 className="font-bold text-base flex flex-wrap items-center gap-2">
                       <span>{t.name}</span>
                       {isActive && (
                         <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                           {tr(lang, 'Đang dùng', 'Active')}
                         </span>
                       )}
+                      {t.customizer.some((f) => f.key === 'hero_3d_mode') && (
+                        <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400">
+                          3D Ready
+                        </span>
+                      )}
                     </h2>
-                    <div className="text-xs font-mono text-slate-500">
+                    <div className="text-xs font-mono text-stone-500">
                       {t.slug} · v{t.version}
                       {t.parent ? ` · child of ${t.parent}` : ''}
                     </div>
                   </div>
                 </div>
 
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed flex-1">
+                <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed flex-1">
                   {lang === 'en' ? t.descriptionEn : t.descriptionVi}
                 </p>
 
-                <div className="pt-3 border-t border-stone-200/70 dark:border-stone-800 flex flex-wrap items-center gap-2">
+                <div className="pt-3 border-t border-stone-200/70 dark:border-stone-800 flex flex-wrap items-center gap-1.5">
                   {onOpenVisualBuilder && (
                     <button
                       type="button"
@@ -603,7 +890,7 @@ export function ThemesPage({ lang, user, onOpenVisualBuilder }: Props) {
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold cursor-pointer"
                     >
                       <LayoutGrid className="w-3.5 h-3.5" />
-                      {tr(lang, 'Thiết kế kéo thả (3D)', 'Visual Builder (3D)')}
+                      {tr(lang, 'Thiết kế kéo thả', 'Visual Builder')}
                     </button>
                   )}
                   <button
@@ -612,24 +899,51 @@ export function ThemesPage({ lang, user, onOpenVisualBuilder }: Props) {
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900 text-xs font-semibold cursor-pointer"
                   >
                     <Palette className="w-3.5 h-3.5" />
-                    {tr(lang, 'Tùy chỉnh & Xem trước', 'Customize & Preview')}
+                    {tr(lang, 'Tùy chỉnh', 'Customize')}
                   </button>
                   {canManage && !isActive && (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handleActivate(t.slug)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-orange-500 text-orange-600 dark:text-orange-400 text-xs font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-orange-500 text-orange-600 dark:text-orange-400 text-xs font-semibold cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" />
                       {tr(lang, 'Kích hoạt', 'Activate')}
                     </button>
                   )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => openForkModal(t)}
+                      className="p-1.5 rounded-lg fc-surface-muted hover:border-orange-500 cursor-pointer"
+                      title={tr(lang, 'Nhân bản / Tạo Child Theme với phiên bản riêng', 'Fork / Create Child Theme')}
+                    >
+                      <GitFork className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {canManage && !t.isBuiltin && (
+                    <button
+                      type="button"
+                      onClick={() => openMetaModal(t)}
+                      className="p-1.5 rounded-lg fc-surface-muted hover:border-orange-500 cursor-pointer"
+                      title={tr(lang, 'Đổi phiên bản (SemVer) & tên', 'Bump SemVer Version & Name')}
+                    >
+                      <Tag className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <a
+                    href={`/api/v1/themes/${encodeURIComponent(t.slug)}/export-zip`}
+                    className="p-1.5 rounded-lg fc-surface-muted hover:border-orange-500"
+                    title={tr(lang, 'Xuất gói .zip', 'Export .zip package')}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </a>
                   {canManage && !t.isBuiltin && (
                     <button
                       type="button"
                       onClick={() => void openHistory(t.slug)}
-                      className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+                      className="p-1.5 rounded-lg fc-surface-muted hover:border-orange-500 cursor-pointer"
                       title={tr(lang, 'Lịch sử & Rollback', 'Version history & rollback')}
                     >
                       <History className="w-3.5 h-3.5" />
@@ -639,7 +953,7 @@ export function ThemesPage({ lang, user, onOpenVisualBuilder }: Props) {
                     <button
                       type="button"
                       onClick={() => void handleDelete(t.slug, false)}
-                      className="ml-auto p-1.5 rounded-lg border border-red-200 text-red-600 cursor-pointer"
+                      className="ml-auto p-1.5 rounded-lg border border-red-200 dark:border-red-900 text-red-600 cursor-pointer"
                       title={tr(lang, 'Gỡ an toàn (giữ tùy chỉnh)', 'Safe uninstall (keep settings)')}
                     >
                       <Trash2 className="w-3.5 h-3.5" />

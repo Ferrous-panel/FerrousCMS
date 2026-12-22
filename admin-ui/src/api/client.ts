@@ -1113,3 +1113,83 @@ export interface ImportLayoutResponse {
   importedCustomizerKeys: number;
 }
 
+// ============================================================================
+// Version & Update Center Types
+// ============================================================================
+
+export interface UpdateConfig {
+  channel: 'stable' | 'prerelease' | 'custom';
+  repoOwner: string;
+  repoName: string;
+  pinnedVersion: string;
+  customManifestUrl: string;
+  autoBackupBeforeUpdate: boolean;
+  autoCheckEnabled: boolean;
+}
+
+export interface ReleaseAssetInfo {
+  name: string;
+  downloadUrl: string;
+  sizeBytes: number;
+}
+
+export interface ReleaseInfo {
+  tag: string;
+  version: string;
+  name: string;
+  prerelease: boolean;
+  publishedAt: string;
+  htmlUrl: string;
+  notes: string;
+  assets: ReleaseAssetInfo[];
+}
+
+export interface ExtensionUpdateItem {
+  kind: 'theme' | 'plugin';
+  slug: string;
+  extensionId: string;
+  name: string;
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  registryId: string;
+  registryName: string;
+  packageUrl: string;
+}
+
+export interface UpdateStatusReport {
+  currentVersion: string;
+  targetPlatform: string;
+  dbDriver: string;
+  binaryPath: string;
+  canSelfReplaceBinary: boolean;
+  hasBinaryRollback: boolean;
+  config: UpdateConfig;
+  lastCheckedAt: string | null;
+  lastError: string;
+  updateAvailable: boolean;
+  latestRelease: ReleaseInfo | null;
+  availableReleases: ReleaseInfo[];
+  extensionUpdates: ExtensionUpdateItem[];
+}
+
+export interface ApplyUpdateResult {
+  ok: boolean;
+  applied: boolean;
+  requiresRestart: boolean;
+  requiresManualStep: boolean;
+  previousVersion: string;
+  targetVersion: string;
+  backupFilename: string | null;
+  verifiedSha256: string | null;
+  message: string;
+  fallbackCommand: string | null;
+}
+
+export interface RollbackBinaryResult {
+  ok: boolean;
+  requiresRestart: boolean;
+  message: string;
+}
+
+

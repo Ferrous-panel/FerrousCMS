@@ -14,6 +14,7 @@ pub mod plugin_extensions;
 pub mod plugins_repo;
 pub mod repo;
 pub mod security;
+pub mod updater;
 pub mod webhooks;
 
 pub use ferrous_cms_extension_spec;

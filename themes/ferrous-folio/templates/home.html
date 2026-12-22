@@ -1,21 +1,33 @@
 {% extends "base.html" %}
 {% block content %}
   {% if not installed %}
-    <section class="fl-manifesto">
-      <p class="fl-index-num">00 / SETUP · FerrousCMS v{{ version }}</p>
-      <h1>{{ lbl_not_installed_title }}</h1>
-      <p class="fl-lead">{{ lbl_not_installed_desc }}</p>
-      <a class="fl-btn" href="/admin">{{ lbl_open_setup }} →</a>
+    <section class="fl-manifesto fl-manifesto-single">
+      <div>
+        <p class="fl-index-num">00 / SETUP · FerrousCMS v{{ version }}</p>
+        <h1>{{ lbl_not_installed_title }}</h1>
+        <p class="fl-lead">{{ lbl_not_installed_desc }}</p>
+        <a class="fl-btn" href="/admin">{{ lbl_open_setup }} →</a>
+      </div>
     </section>
   {% elif visual_home_html %}
     {{ visual_home_html | safe }}
   {% else %}
-    <section class="fl-manifesto">
-      {% if theme.availability_note %}
-        <p class="fl-availability"><span class="fl-dot" aria-hidden="true"></span> {{ theme.availability_note }}</p>
+    {% set has_3d = theme.hero_3d_mode and theme.hero_3d_mode != "off" %}
+    <section class="fl-manifesto{% if not has_3d %} fl-manifesto-single{% endif %}">
+      <div>
+        {% if theme.availability_note %}
+          <p class="fl-availability"><span class="fl-dot" aria-hidden="true"></span> {{ theme.availability_note }}</p>
+        {% endif %}
+        <h1>{{ site_title }}</h1>
+        <p class="fl-lead">{{ site_tagline }}</p>
+        <a class="fl-btn" href="/portfolio">{% if lang == "en" %}View Selected Works{% else %}Xem danh mục dự án{% endif %} ↗</a>
+      </div>
+      {% if has_3d %}
+      <section class="fc-scene3d-wrap" data-fc-scene3d="1" data-preset="{{ theme.hero_3d_mode }}" data-primary="{{ theme.accent_color | default('#C2410C') }}" data-accent="#F59E0B" data-bg="#0E0E10" data-speed="0.55" data-wireframe="0" data-interactive="1" style="min-height:340px;background:#0E0E10;">
+        <canvas class="fc-scene3d-canvas" aria-hidden="true"></canvas>
+        <span class="fc-scene3d-hint" aria-hidden="true">3D · Drag</span>
+      </section>
       {% endif %}
-      <h1>{{ site_title }}</h1>
-      <p class="fl-lead">{{ site_tagline }}</p>
     </section>
 
     {% if recent_entries | length > 0 %}
@@ -29,7 +41,7 @@
           <article class="fl-work-card">
             <div class="fl-work-top">
               <span class="fl-index-num">0{{ loop.index }}</span>
-              <span class="fl-index-num">{{ entry.contentTypeSlug }}</span>
+              <span class="fl-index-num">{{ entry.contentTypeSlug }} ↗</span>
             </div>
             <h3><a href="/p/{{ entry.contentTypeSlug }}/{{ entry.slug }}?lang={{ entry.locale }}">{{ entry.title }}</a></h3>
             {% if entry.excerpt %}<p>{{ entry.excerpt }}</p>{% endif %}
@@ -48,7 +60,10 @@
         {% for m in modules %}
           {% if m.enabled %}
             <article class="fl-work-card">
-              <span class="fl-index-num">{{ m.id }}</span>
+              <div class="fl-work-top">
+                <span class="fl-index-num">0{{ loop.index }}</span>
+                <span class="fl-index-num">{{ m.id }}</span>
+              </div>
               <h3>{% if lang == "en" %}{{ m.nameEn }}{% else %}{{ m.nameVi }}{% endif %}</h3>
               <p>{% if lang == "en" %}{{ m.descriptionEn }}{% else %}{{ m.descriptionVi }}{% endif %}</p>
             </article>

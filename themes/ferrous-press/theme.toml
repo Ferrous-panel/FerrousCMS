@@ -1,13 +1,13 @@
 slug = "ferrous-press"
 name = "Ferrous Press"
-version = "1.0.0"
+version = "2.0.0"
 category = "news"
 parent = ""
 author = "FerrousCMS Contributors"
 license = "MIT OR Apache-2.0"
-description_vi = "Giao diện báo điện tử & tạp chí chuẩn tòa soạn: chữ serif biên tập sắc nét, bố cục trang nhất đa cột, tối ưu tốc độ đọc và SEO."
-description_en = "Editorial broadsheet & magazine theme with crisp serif headlines, multi-column frontpage hierarchy, and distraction-free reading."
-preview_palette = ["#FAF9F5", "#FFFFFF", "#B91C1C", "#141413"]
+description_vi = "Giao diện báo điện tử & tạp chí hiện đại v2: chữ serif biên tập sắc nét, thanh điều hướng kính mờ, lưới trang nhất bất đối xứng, số thứ tự tin nổi bật và hỗ trợ sân khấu 3D Three.js."
+description_en = "Modern editorial magazine & digital broadsheet v2 with crisp serif typography, frosted sticky navigation, asymmetric front-page hierarchy, numbered dispatches, and optional Three.js 3D stage."
+preview_palette = ["#FAF8F4", "#FFFFFF", "#B91C1C", "#151412"]
 
 [supports]
 dark_mode = true
@@ -27,7 +27,7 @@ key = "surface_tint"
 label_vi = "Màu nền giấy (Light)"
 label_en = "Paper Background (Light)"
 field_type = "color"
-default = "#FAF9F5"
+default = "#FAF8F4"
 css_var = "--fc-bg-light"
 section = "colors"
 
@@ -45,10 +45,22 @@ key = "container_width"
 label_vi = "Chiều rộng trang (px)"
 label_en = "Container Max Width (px)"
 field_type = "range"
-default = "1160"
+default = "1180"
 min = 960
-max = 1360
+max = 1380
 css_var = "--fc-container"
+css_unit = "px"
+section = "layout"
+
+[[customizer]]
+key = "card_radius"
+label_vi = "Độ bo góc thẻ (px)"
+label_en = "Card Corner Radius (px)"
+field_type = "range"
+default = "12"
+min = 0
+max = 24
+css_var = "--fc-radius"
 css_unit = "px"
 section = "layout"
 
@@ -60,6 +72,15 @@ field_type = "select"
 default = "masthead"
 options = ["masthead", "compact", "centered"]
 section = "header"
+
+[[customizer]]
+key = "hero_3d_mode"
+label_vi = "Hiệu ứng 3D Three.js trang nhất"
+label_en = "Front-Page Three.js 3D Stage"
+field_type = "select"
+default = "off"
+options = ["off", "metallic_torus", "wireframe_terrain", "crystal_icosahedron", "orbital_rings", "floating_cubes"]
+section = "hero"
 
 [[customizer]]
 key = "edition_label"

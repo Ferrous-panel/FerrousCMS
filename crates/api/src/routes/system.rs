@@ -180,3 +180,136 @@ pub async fn get_json_schema_doc(
     );
     Ok(resp)
 }
+
+// ============================================================================
+// Version & Update Center API (CMS Core + Synced Extension Updates)
+// ============================================================================
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyUpdateRequest {
+    #[serde(default)]
+    pub target_tag: Option<String>,
+    #[serde(default)]
+    pub expected_sha256: Option<String>,
+}
+
+pub async fn get_update_status(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+) -> Result<Json<ferrous_cms_core::updater::UpdateStatusReport>, ApiError> {
+    auth.require_any_permission(&["settings.read", "settings.write", "themes.manage"])?;
+    let report = ferrous_cms_core::updater::build_update_status(&ctx).await;
+    Ok(Json(report))
+}
+
+pub async fn put_update_config(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<ferrous_cms_core::updater::UpdateConfig>,
+) -> Result<Json<ferrous_cms_core::updater::UpdateStatusReport>, ApiError> {
+    auth.require_permission("settings.write")?;
+    let saved =
+        ferrous_cms_core::updater::save_update_config(&ctx.db, &req, Some(&auth.user.id)).await?;
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "system.update.config_updated",
+            "system",
+            "system.update_config",
+            json!({
+                "channel": saved.channel,
+                "repo": format!("{}/{}", saved.repo_owner, saved.repo_name),
+                "pinnedVersion": saved.pinned_version,
+                "autoBackupBeforeUpdate": saved.auto_backup_before_update,
+            }),
+        )
+        .await?;
+    let report = ferrous_cms_core::updater::build_update_status(&ctx).await;
+    Ok(Json(report))
+}
+
+pub async fn post_check_updates(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+) -> Result<Json<ferrous_cms_core::updater::UpdateStatusReport>, ApiError> {
+    auth.require_any_permission(&["settings.write", "themes.manage", "plugins.manage"])?;
+    let report = ferrous_cms_core::updater::check_for_updates(&ctx, Some(&auth.user.id)).await?;
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "system.update.checked",
+            "system",
+            "system.updates",
+            json!({
+                "currentVersion": report.current_version,
+                "updateAvailable": report.update_available,
+                "latestTag": report.latest_release.as_ref().map(|r| r.tag.as_str()),
+                "error": report.last_error,
+            }),
+        )
+        .await?;
+    Ok(Json(report))
+}
+
+pub async fn post_apply_update(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<ApplyUpdateRequest>,
+) -> Result<Json<ferrous_cms_core::updater::ApplyUpdateResult>, ApiError> {
+    auth.require_permission("settings.write")?;
+    let res = ferrous_cms_core::updater::apply_cms_update(
+        &ctx,
+        req.target_tag.as_deref(),
+        req.expected_sha256.as_deref(),
+        Some(&auth.user.id),
+    )
+    .await?;
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "system.update.applied",
+            "system",
+            &res.target_version,
+            json!({
+                "applied": res.applied,
+                "previousVersion": res.previous_version,
+                "targetVersion": res.target_version,
+                "backupFilename": res.backup_filename,
+                "verifiedSha256": res.verified_sha256,
+                "requiresManualStep": res.requires_manual_step,
+            }),
+        )
+        .await?;
+    Ok(Json(res))
+}
+
+pub async fn post_rollback_update(
+    State(ctx): State<AppContext>,
+    auth: AuthenticatedSession,
+    ClientIp(ip): ClientIp,
+) -> Result<Json<ferrous_cms_core::updater::RollbackBinaryResult>, ApiError> {
+    auth.require_permission("settings.write")?;
+    let res = ferrous_cms_core::updater::rollback_cms_binary().await?;
+    ctx.db
+        .append_audit_log(
+            Some(&auth.user.id),
+            &auth.user.username,
+            &ip,
+            "system.update.rolled_back",
+            "system",
+            "system.binary",
+            json!({ "ok": res.ok }),
+        )
+        .await?;
+    Ok(Json(res))
+}

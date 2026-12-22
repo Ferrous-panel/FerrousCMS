@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Archive,
+  ArrowUpCircle,
   Briefcase,
   ExternalLink,
   FileSearch,
@@ -55,6 +56,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { SetupWizardPage } from './pages/SetupWizardPage';
 import { ShopPage } from './pages/ShopPage';
 import { ThemesPage } from './pages/ThemesPage';
+import { UpdatesPage } from './pages/UpdatesPage';
 import { UsersPage } from './pages/UsersPage';
 import { VisualBuilderPage } from './pages/VisualBuilderPage';
 import { WebhooksPage } from './pages/WebhooksPage';
@@ -73,6 +75,7 @@ type NavKey =
   | 'plugins'
   | 'webhooks'
   | 'backups'
+  | 'updates'
   | 'users'
   | 'security'
   | 'settings'
@@ -341,6 +344,16 @@ export function App() {
       icon: Archive,
       group: 'system',
       visible: hasPermission(user, 'backups.manage'),
+    },
+    {
+      key: 'updates',
+      label: tr(lang, 'Phiên bản & Cập nhật', 'Versions & Updates'),
+      icon: ArrowUpCircle,
+      group: 'system',
+      visible:
+        hasPermission(user, 'settings.read') ||
+        hasPermission(user, 'settings.write') ||
+        hasPermission(user, 'themes.manage'),
     },
     {
       key: 'users',
@@ -633,6 +646,7 @@ export function App() {
           {nav === 'plugins' && <PluginsPage lang={lang} />}
           {nav === 'webhooks' && <WebhooksPage lang={lang} />}
           {nav === 'backups' && <BackupsPage lang={lang} />}
+          {nav === 'updates' && <UpdatesPage lang={lang} user={user} />}
           {nav === 'users' && <UsersPage lang={lang} currentUser={user} />}
           {nav === 'security' && (
             <SecurityPage lang={lang} user={user} onUserChanged={refreshAuth} />

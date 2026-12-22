@@ -1150,6 +1150,282 @@ pub fn delete_custom_theme(data_dir: &Path, slug: &str) -> Result<(), ThemeError
     Ok(())
 }
 
+/// Creates a new custom theme (either a lightweight Child Theme inheriting from `source_slug`
+/// or a standalone editable copy) with a custom name, author, and SemVer `version`.
+#[allow(clippy::too_many_arguments)]
+pub fn create_custom_theme_fork(
+    data_dir: &Path,
+    source_slug: &str,
+    new_slug: &str,
+    new_name: &str,
+    new_version: &str,
+    author: &str,
+    as_child: bool,
+) -> Result<ThemeSummary, ThemeError> {
+    let clean_src = validate_theme_slug(source_slug)?;
+    let clean_new = validate_theme_slug(new_slug)?;
+    if is_builtin_theme(&clean_new) {
+        return Err(ThemeError::Security(format!(
+            "slug '{clean_new}' is reserved for a built-in theme"
+        )));
+    }
+    let clean_ver = new_version.trim();
+    validate_semver(clean_ver)?;
+    let clean_name: String = new_name.trim().chars().take(80).collect();
+    if clean_name.is_empty() {
+        return Err(ThemeError::Validation(
+            "theme name cannot be empty".to_string(),
+        ));
+    }
+    let clean_author: String = if author.trim().is_empty() {
+        "Site Studio".to_string()
+    } else {
+        author.trim().chars().take(80).collect()
+    };
+
+    let source_loaded = load_theme(data_dir, &clean_src)?;
+    let root = themes_dir(data_dir);
+    std::fs::create_dir_all(&root).map_err(|e| ThemeError::Io(e.to_string()))?;
+    let target_dir = root.join(&clean_new);
+    if target_dir.exists() {
+        return Err(ThemeError::Validation(format!(
+            "theme '{clean_new}' already exists; choose a different slug"
+        )));
+    }
+
+    let stage_dir = root.join(format!(".fork-{clean_new}"));
+    if stage_dir.exists() {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+    }
+    std::fs::create_dir_all(stage_dir.join("assets")).map_err(|e| ThemeError::Io(e.to_string()))?;
+
+    let mut manifest = source_loaded.manifest.clone();
+    manifest.id = format!("custom.{clean_new}");
+    manifest.slug = clean_new.clone();
+    manifest.name = clean_name;
+    manifest.version = clean_ver.to_string();
+    manifest.author = clean_author;
+    manifest.integrity = None;
+    manifest.signature = None;
+
+    if as_child {
+        manifest.parent = clean_src.clone();
+        manifest.parent_version = String::new();
+        manifest.customizer = Vec::new();
+        // Provide a clean override stylesheet that extends the parent cleanly
+        let override_css = format!(
+            "/* Custom child theme '{clean_new}' (v{clean_ver}) inheriting from '{clean_src}' */\n"
+        );
+        std::fs::write(stage_dir.join("assets").join("custom.css"), override_css)
+            .map_err(|e| ThemeError::Io(e.to_string()))?;
+    } else {
+        manifest.parent = String::new();
+        manifest.parent_version = String::new();
+        manifest.customizer = source_loaded.effective_customizer.clone();
+        // Copy merged templates and assets from source theme
+        for (rel_tpl, content) in &source_loaded.templates {
+            let dst = stage_dir.join("templates").join(rel_tpl);
+            if let Some(p) = dst.parent() {
+                std::fs::create_dir_all(p).map_err(|e| ThemeError::Io(e.to_string()))?;
+            }
+            std::fs::write(&dst, content).map_err(|e| ThemeError::Io(e.to_string()))?;
+        }
+        copy_theme_assets(data_dir, &source_loaded.inheritance_chain, &stage_dir)?;
+    }
+
+    let toml_str = toml::to_string_pretty(&manifest)
+        .map_err(|e| ThemeError::InvalidManifest(e.to_string()))?;
+    std::fs::write(stage_dir.join("theme.toml"), toml_str)
+        .map_err(|e| ThemeError::Io(e.to_string()))?;
+
+    let readme = format!(
+        "# {} (v{})\n\nCreated from `{}` via FerrousCMS Theme Studio.\n",
+        manifest.name, manifest.version, clean_src
+    );
+    std::fs::write(stage_dir.join("README.md"), readme)
+        .map_err(|e| ThemeError::Io(e.to_string()))?;
+    std::fs::write(stage_dir.join("LICENSE"), "MIT OR Apache-2.0\n")
+        .map_err(|e| ThemeError::Io(e.to_string()))?;
+
+    std::fs::rename(&stage_dir, &target_dir).map_err(|e| ThemeError::Io(e.to_string()))?;
+    let loaded = load_theme(data_dir, &clean_new)?;
+    Ok(loaded.to_summary())
+}
+
+fn copy_theme_assets(
+    data_dir: &Path,
+    inheritance_chain: &[String],
+    dest_root: &Path,
+) -> Result<(), ThemeError> {
+    // Walk from base ancestor to leaf so child assets override parent assets
+    for slug in inheritance_chain.iter().rev() {
+        if is_builtin_theme(slug) {
+            let prefix = format!("{slug}/assets/");
+            for path in BuiltinThemes::iter() {
+                if let Some(rel) = path.strip_prefix(&prefix) {
+                    if let Some(file) = BuiltinThemes::get(path.as_ref()) {
+                        let dst = dest_root.join("assets").join(rel);
+                        if let Some(p) = dst.parent() {
+                            std::fs::create_dir_all(p)
+                                .map_err(|e| ThemeError::Io(e.to_string()))?;
+                        }
+                        std::fs::write(&dst, file.data.as_ref())
+                            .map_err(|e| ThemeError::Io(e.to_string()))?;
+                    }
+                }
+            }
+        } else {
+            let src_assets = themes_dir(data_dir).join(slug).join("assets");
+            if src_assets.is_dir() {
+                copy_dir_recursive(&src_assets, &dest_root.join("assets"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), ThemeError> {
+    std::fs::create_dir_all(dst).map_err(|e| ThemeError::Io(e.to_string()))?;
+    let entries = std::fs::read_dir(src).map_err(|e| ThemeError::Io(e.to_string()))?;
+    for entry_res in entries {
+        let entry = entry_res.map_err(|e| ThemeError::Io(e.to_string()))?;
+        let meta = entry
+            .metadata()
+            .map_err(|e| ThemeError::Io(e.to_string()))?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let target = dst.join(entry.file_name());
+        if meta.is_dir() {
+            copy_dir_recursive(&entry.path(), &target)?;
+        } else if meta.is_file() {
+            std::fs::copy(entry.path(), target).map_err(|e| ThemeError::Io(e.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Updates a custom theme's SemVer version, display name, and localized descriptions on disk.
+/// Refuses to mutate built-in system themes (fork them into a child/custom theme first).
+pub fn update_custom_theme_metadata(
+    data_dir: &Path,
+    slug: &str,
+    new_version: &str,
+    new_name: Option<&str>,
+    description_vi: Option<&str>,
+    description_en: Option<&str>,
+) -> Result<(ThemeSummary, String), ThemeError> {
+    let clean = validate_theme_slug(slug)?;
+    if is_builtin_theme(&clean) {
+        return Err(ThemeError::Security(format!(
+            "built-in theme '{clean}' is immutable; fork it into a custom/child theme to customize its version"
+        )));
+    }
+    let clean_ver = new_version.trim();
+    validate_semver(clean_ver)?;
+
+    let manifest_path = themes_dir(data_dir).join(&clean).join("theme.toml");
+    let raw = std::fs::read_to_string(&manifest_path)
+        .map_err(|_| ThemeError::NotFound(format!("custom theme '{clean}' not found")))?;
+    let mut manifest: ThemeManifest = toml::from_str(&raw)
+        .map_err(|e| ThemeError::InvalidManifest(format!("parse theme.toml: {e}")))?;
+
+    let prev_version = manifest.version.clone();
+    manifest.version = clean_ver.to_string();
+    if let Some(n) = new_name {
+        let trimmed: String = n.trim().chars().take(80).collect();
+        if !trimmed.is_empty() {
+            manifest.name = trimmed;
+        }
+    }
+    if let Some(vi) = description_vi {
+        manifest.description_vi = vi.trim().chars().take(400).collect();
+    }
+    if let Some(en) = description_en {
+        manifest.description_en = en.trim().chars().take(400).collect();
+    }
+    manifest.integrity = None;
+    manifest.signature = None;
+
+    let updated_toml = toml::to_string_pretty(&manifest)
+        .map_err(|e| ThemeError::InvalidManifest(e.to_string()))?;
+    let tmp_path = themes_dir(data_dir).join(&clean).join(".theme.toml.tmp");
+    std::fs::write(&tmp_path, updated_toml).map_err(|e| ThemeError::Io(e.to_string()))?;
+    std::fs::rename(&tmp_path, &manifest_path).map_err(|e| ThemeError::Io(e.to_string()))?;
+
+    let reloaded = load_theme(data_dir, &clean)?;
+    Ok((reloaded.to_summary(), prev_version))
+}
+
+/// Packages any installed built-in or custom theme into an installable `.zip` archive in memory.
+pub fn export_theme_as_zip(data_dir: &Path, slug: &str) -> Result<Vec<u8>, ThemeError> {
+    use std::io::{Cursor, Write as _};
+    use zip::write::SimpleFileOptions;
+
+    let clean = validate_theme_slug(slug)?;
+    let _ = load_theme(data_dir, &clean)?;
+
+    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    if is_builtin_theme(&clean) {
+        let prefix = format!("{clean}/");
+        for path in BuiltinThemes::iter() {
+            if let Some(rel) = path.strip_prefix(&prefix) {
+                if let Some(f) = BuiltinThemes::get(path.as_ref()) {
+                    files.insert(rel.to_string(), f.data.into_owned());
+                }
+            }
+        }
+    } else {
+        let dir = themes_dir(data_dir).join(&clean);
+        collect_theme_files_for_zip(&dir, &dir, &mut files)?;
+    }
+
+    let mut cursor = Cursor::new(Vec::new());
+    {
+        let mut zw = zip::ZipWriter::new(&mut cursor);
+        let opts = SimpleFileOptions::default();
+        for (rel, bytes) in files {
+            zw.start_file(rel, opts)
+                .map_err(|e| ThemeError::Io(format!("zip write start: {e}")))?;
+            zw.write_all(&bytes)
+                .map_err(|e| ThemeError::Io(format!("zip write body: {e}")))?;
+        }
+        zw.finish()
+            .map_err(|e| ThemeError::Io(format!("zip finish: {e}")))?;
+    }
+    Ok(cursor.into_inner())
+}
+
+fn collect_theme_files_for_zip(
+    base: &Path,
+    cur: &Path,
+    out: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), ThemeError> {
+    let entries = std::fs::read_dir(cur).map_err(|e| ThemeError::Io(e.to_string()))?;
+    for entry_res in entries {
+        let entry = entry_res.map_err(|e| ThemeError::Io(e.to_string()))?;
+        let meta = entry
+            .metadata()
+            .map_err(|e| ThemeError::Io(e.to_string()))?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if meta.is_dir() {
+            collect_theme_files_for_zip(base, &path, out)?;
+        } else if meta.is_file() {
+            if let Ok(rel) = path.strip_prefix(base) {
+                let rel_str = rel.to_string_lossy().replace('\\', "/");
+                if !rel_str.starts_with('.') {
+                    let bytes = std::fs::read(&path).map_err(|e| ThemeError::Io(e.to_string()))?;
+                    out.insert(rel_str, bytes);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -211,6 +211,78 @@ pub async fn get_openapi_json() -> Json<Value> {
     );
     add_path(
         &mut paths,
+        "/themes/{slug}/fork",
+        &[(
+            "post",
+            "Themes",
+            "Create a custom child theme or standalone fork with custom SemVer version",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/themes/{slug}/metadata",
+        &[(
+            "put",
+            "Themes",
+            "Update a custom theme's SemVer version, title, and descriptions",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/themes/{slug}/export-zip",
+        &[(
+            "get",
+            "Themes",
+            "Package and download a theme as an installable .zip archive",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/system/updates/status",
+        &[(
+            "get",
+            "Updates & Versions",
+            "Inspect CMS version, update settings, cached releases, and extension updates",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/system/updates/config",
+        &[(
+            "put",
+            "Updates & Versions",
+            "Configure release channel, GitHub repo, pinned version, custom feed, and auto-backup",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/system/updates/check",
+        &[(
+            "post",
+            "Updates & Versions",
+            "Live-check GitHub Releases or custom HTTPS manifest for newer CMS versions",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/system/updates/apply",
+        &[(
+            "post",
+            "Updates & Versions",
+            "Run pre-update backup and apply verified SHA-256 CMS binary update",
+        )],
+    );
+    add_path(
+        &mut paths,
+        "/system/updates/rollback",
+        &[(
+            "post",
+            "Updates & Versions",
+            "Restore previous CMS binary snapshot (.prev) for instant rollback",
+        )],
+    );
+    add_path(
+        &mut paths,
         "/setup/status",
         &[("get", "Setup", "Check first-run installation status")],
     );

@@ -1,13 +1,13 @@
 slug = "ferrous-atelier"
 name = "Ferrous Atelier"
-version = "1.0.0"
+version = "2.0.0"
 category = "shop"
 parent = ""
 author = "FerrousCMS Contributors"
 license = "MIT OR Apache-2.0"
-description_vi = "Giao diện cửa hàng & boutique tối giản sang trọng: nền đá ấm, xanh ngọc đậm tương phản chuẩn WCAG AA, thanh thông báo ưu đãi và lưới sản phẩm thanh lịch."
-description_en = "Tactile minimalist storefront & boutique theme with warm stone canvas, deep botanical emerald accent, announcement ribbon, and curated catalog grid."
-preview_palette = ["#FBFBF8", "#FFFFFF", "#0F5132", "#1C1917"]
+description_vi = "Giao diện cửa hàng & boutique cao cấp v2: nền đá ấm alabaster, thanh điều hướng kính mờ, khu vực Lookbook có thể tích hợp 3D Three.js, thanh cam kết 3 trụ cột và lưới sản phẩm thanh lịch."
+description_en = "Modern tactile boutique & luxury storefront theme v2 featuring warm alabaster stone canvas, frosted sticky nav, Lookbook hero with optional Three.js 3D showcase, guarantee strip, and refined cards."
+preview_palette = ["#F8F5EF", "#FFFFFF", "#0F5132", "#181614"]
 
 [supports]
 dark_mode = true
@@ -27,7 +27,7 @@ key = "surface_tint"
 label_vi = "Màu nền cửa hàng (Light)"
 label_en = "Storefront Canvas (Light)"
 field_type = "color"
-default = "#FBFBF8"
+default = "#F8F5EF"
 css_var = "--fc-bg-light"
 section = "colors"
 
@@ -45,10 +45,22 @@ key = "container_width"
 label_vi = "Chiều rộng bố cục (px)"
 label_en = "Layout Max Width (px)"
 field_type = "range"
-default = "1220"
+default = "1240"
 min = 1000
-max = 1400
+max = 1420
 css_var = "--fc-container"
+css_unit = "px"
+section = "layout"
+
+[[customizer]]
+key = "card_radius"
+label_vi = "Bo góc thẻ sản phẩm (px)"
+label_en = "Product Card Radius (px)"
+field_type = "range"
+default = "14"
+min = 0
+max = 26
+css_var = "--fc-radius"
 css_unit = "px"
 section = "layout"
 
@@ -60,6 +72,15 @@ field_type = "select"
 default = "classic"
 options = ["classic", "centered"]
 section = "header"
+
+[[customizer]]
+key = "hero_3d_mode"
+label_vi = "Trưng bày 3D Three.js Lookbook"
+label_en = "Lookbook Three.js 3D Stage"
+field_type = "select"
+default = "crystal_icosahedron"
+options = ["off", "crystal_icosahedron", "metallic_torus", "orbital_rings", "floating_cubes", "wireframe_terrain"]
+section = "hero"
 
 [[customizer]]
 key = "announcement_bar"

@@ -52,8 +52,28 @@ pub fn api_v1_router() -> Router<AppContext> {
         .route("/auth/2fa/disable", post(routes::auth::post_disable_2fa))
         .route("/auth/sessions", get(routes::auth::get_sessions))
         .route("/auth/sessions/{id}", delete(routes::auth::delete_session))
-        // Dashboard, site settings, modules & audit log
+        // Dashboard, site settings, modules, audit log & Version Update Center
         .route("/system/overview", get(routes::system::get_overview))
+        .route(
+            "/system/updates/status",
+            get(routes::system::get_update_status),
+        )
+        .route(
+            "/system/updates/config",
+            put(routes::system::put_update_config),
+        )
+        .route(
+            "/system/updates/check",
+            post(routes::system::post_check_updates),
+        )
+        .route(
+            "/system/updates/apply",
+            post(routes::system::post_apply_update),
+        )
+        .route(
+            "/system/updates/rollback",
+            post(routes::system::post_rollback_update),
+        )
         .route(
             "/settings",
             get(routes::system::get_settings).put(routes::system::put_settings),
@@ -129,7 +149,7 @@ pub fn api_v1_router() -> Router<AppContext> {
             "/menus/{id}",
             put(routes::menus::update_menu).delete(routes::menus::delete_menu),
         )
-        // Themes, Child Themes & Live Customizer
+        // Themes, Child Themes, Easy Version Fork/Bump & Live Customizer
         .route("/themes", get(routes::themes::get_themes))
         .route("/themes/{slug}", delete(routes::themes::uninstall_theme))
         .route(
@@ -143,6 +163,15 @@ pub fn api_v1_router() -> Router<AppContext> {
         .route(
             "/themes/{slug}/reset",
             post(routes::themes::reset_theme_customizer),
+        )
+        .route("/themes/{slug}/fork", post(routes::themes::fork_theme))
+        .route(
+            "/themes/{slug}/metadata",
+            put(routes::themes::update_theme_metadata),
+        )
+        .route(
+            "/themes/{slug}/export-zip",
+            get(routes::themes::export_theme_zip),
         )
         .route(
             "/themes/{slug}/layout/{target}",

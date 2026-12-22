@@ -22,29 +22,40 @@
           <a class="ff-btn-outline" href="/api/v1/docs">OpenAPI 3.1</a>
         </div>
       </div>
-      <div class="ff-telemetry">
-        <div class="ff-stat">
-          <span class="ff-stat-label">ENGINE</span>
-          <strong class="ff-stat-val">Rust · Axum</strong>
-        </div>
-        <div class="ff-stat">
-          <span class="ff-stat-label">DATABASE</span>
-          <strong class="ff-stat-val">{{ db_driver | upper }}</strong>
-        </div>
-        <div class="ff-stat">
-          <span class="ff-stat-label">THEME</span>
-          <strong class="ff-stat-val">{{ theme_slug }}</strong>
-        </div>
-        <div class="ff-stat">
-          <span class="ff-stat-label">VERSION</span>
-          <strong class="ff-stat-val">v{{ version }}</strong>
+      <div class="ff-hero-visual">
+        {% if theme.hero_3d_mode and theme.hero_3d_mode != "off" %}
+          <section class="fc-scene3d-wrap" data-fc-scene3d="1" data-preset="{{ theme.hero_3d_mode }}" data-primary="{{ theme.accent_color | default('#D94E14') }}" data-accent="#F59E0B" data-bg="#10131A" data-speed="0.6" data-wireframe="0" data-interactive="1" style="min-height:250px;background:#10131A;">
+            <canvas class="fc-scene3d-canvas" aria-hidden="true"></canvas>
+            <span class="fc-scene3d-hint" aria-hidden="true">3D · Drag</span>
+          </section>
+        {% endif %}
+        <div class="ff-telemetry">
+          <div class="ff-stat">
+            <span class="ff-stat-label">ENGINE</span>
+            <strong class="ff-stat-val">Rust · Axum</strong>
+          </div>
+          <div class="ff-stat">
+            <span class="ff-stat-label">DATABASE</span>
+            <strong class="ff-stat-val">{{ db_driver | upper }}</strong>
+          </div>
+          <div class="ff-stat">
+            <span class="ff-stat-label">THEME</span>
+            <strong class="ff-stat-val">{{ theme_slug }}</strong>
+          </div>
+          <div class="ff-stat">
+            <span class="ff-stat-label">VERSION</span>
+            <strong class="ff-stat-val">v{{ version }}</strong>
+          </div>
         </div>
       </div>
     </section>
 
     {% if recent_entries | length > 0 %}
     <section class="ff-section" aria-labelledby="solutions-heading">
-      <h2 id="solutions-heading">{% if lang == "en" %}Latest Pages & Insights{% else %}Nội dung & Giải pháp{% endif %}</h2>
+      <div class="ff-section-head">
+        <h2 id="solutions-heading">{% if lang == "en" %}Latest Pages & Insights{% else %}Nội dung & Giải pháp{% endif %}</h2>
+        <span class="ff-tag">{{ recent_entries | length }}</span>
+      </div>
       <div class="ff-bento-grid">
         {% for entry in recent_entries %}
           <article class="ff-bento-card">
@@ -58,7 +69,10 @@
     {% endif %}
 
     <section class="ff-section" aria-labelledby="modules-heading">
-      <h2 id="modules-heading">{{ lbl_active_modules }}</h2>
+      <div class="ff-section-head">
+        <h2 id="modules-heading">{{ lbl_active_modules }}</h2>
+        <span class="ff-tag">{{ theme_name }}</span>
+      </div>
       <div class="ff-bento-grid">
         {% for m in modules %}
           {% if m.enabled %}
